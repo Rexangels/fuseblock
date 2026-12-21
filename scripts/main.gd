@@ -2378,7 +2378,7 @@ func _process(delta: float) -> void:
 	if tip_timer > 0.0:
 		tip_timer = maxf(0.0, tip_timer - delta)
 	if sfx != null:
-		sfx.set_music_mood(state == State.PLAYING, fever_active)
+		sfx.set_music_mood(state == State.PLAYING, fever_active, is_daily_mode or is_challenge_stage)
 	if hitstop_timer > 0.0:
 		hitstop_timer = maxf(0.0, hitstop_timer - delta)
 		queue_redraw()

@@ -12,8 +12,12 @@ var haptics_enabled: bool = true
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer
+var _bgm_chal_player: AudioStreamPlayer
 var _bgm_stream: AudioStream
+var _bgm_chal_stream: AudioStream
 var _bgm_target_db: float = -10.5
+var _bgm_chal_target_db: float = -60.0
+var _challenge_music_active: bool = false
 var _last_play_ms: int = 0
 var _stack_count: int = 0
 
@@ -45,27 +49,37 @@ func _ready() -> void:
 	_bgm_player = AudioStreamPlayer.new()
 	_bgm_player.volume_db = -10.5
 	add_child(_bgm_player)
+	_bgm_chal_player = AudioStreamPlayer.new()
+	_bgm_chal_player.volume_db = -60.0
+	add_child(_bgm_chal_player)
 	_build_sounds()
 	_load_bgm()
 	if _bgm_stream != null:
 		_bgm_player.stream = _bgm_stream
 		if music_enabled:
 			_bgm_player.play()
+	if _bgm_chal_stream != null:
+		_bgm_chal_player.stream = _bgm_chal_stream
+
+func _load_ogg_or_wav(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		return null
+	var res = load(path)
+	if res is AudioStreamOggVorbis:
+		res.loop = true
+		return res
+	elif res is AudioStreamWAV:
+		res.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		res.loop_begin = 0
+		res.loop_end = int(res.get_length() * float(res.mix_rate))
+		return res
+	elif res is AudioStream:
+		return res
+	return null
 
 func _load_bgm() -> void:
-	var path: String = "res://assets/audio/bgm_velvet_midnight.ogg"
-	if ResourceLoader.exists(path):
-		var res = load(path)
-		if res is AudioStreamOggVorbis:
-			res.loop = true
-			_bgm_stream = res
-		elif res is AudioStreamWAV:
-			res.loop_mode = AudioStreamWAV.LOOP_FORWARD
-			res.loop_begin = 0
-			res.loop_end = int(res.get_length() * float(res.mix_rate))
-			_bgm_stream = res
-		elif res is AudioStream:
-			_bgm_stream = res
+	_bgm_stream = _load_ogg_or_wav("res://assets/audio/bgm_velvet_midnight.ogg")
+	_bgm_chal_stream = _load_ogg_or_wav("res://assets/audio/bgm_challenge.ogg")
 
 func _process(delta: float) -> void:
 	if _bgm_player == null:
@@ -73,30 +87,51 @@ func _process(delta: float) -> void:
 	if not music_enabled:
 		if _bgm_player.playing:
 			_bgm_player.stop()
+		if _bgm_chal_player != null and _bgm_chal_player.playing:
+			_bgm_chal_player.stop()
 		return
-	if not _bgm_player.playing and _bgm_stream != null:
-		_bgm_player.play()
-	_bgm_player.volume_db = lerpf(_bgm_player.volume_db, _bgm_target_db, minf(1.0, delta * 4.0))
+	var use_chal: bool = _challenge_music_active and _bgm_chal_stream != null
+	if use_chal:
+		if not _bgm_chal_player.playing:
+			_bgm_chal_player.volume_db = -32.0
+			_bgm_chal_player.play()
+		_bgm_chal_player.volume_db = lerpf(_bgm_chal_player.volume_db, _bgm_chal_target_db, minf(1.0, delta * 3.5))
+		_bgm_player.volume_db = lerpf(_bgm_player.volume_db, -48.0, minf(1.0, delta * 4.5))
+		if _bgm_player.playing and _bgm_player.volume_db <= -44.0:
+			_bgm_player.stop()
+	else:
+		if not _bgm_player.playing and _bgm_stream != null:
+			_bgm_player.volume_db = -28.0
+			_bgm_player.play()
+		_bgm_player.volume_db = lerpf(_bgm_player.volume_db, _bgm_target_db, minf(1.0, delta * 3.5))
+		if _bgm_chal_player != null and _bgm_chal_player.playing:
+			_bgm_chal_player.volume_db = lerpf(_bgm_chal_player.volume_db, -48.0, minf(1.0, delta * 4.5))
+			if _bgm_chal_player.volume_db <= -44.0:
+				_bgm_chal_player.stop()
 	_bgm_player.pitch_scale = 1.0 # Always locked to exact concert pitch so SFX never drift out of key!
+	if _bgm_chal_player != null:
+		_bgm_chal_player.pitch_scale = 1.0
 
 func set_music_enabled(enabled: bool) -> void:
 	music_enabled = enabled
 	if _bgm_player == null:
 		return
-	if music_enabled:
-		if not _bgm_player.playing and _bgm_stream != null:
-			_bgm_player.volume_db = -22.0
-			_bgm_player.play()
-	else:
+	if not music_enabled:
 		_bgm_player.stop()
+		if _bgm_chal_player != null:
+			_bgm_chal_player.stop()
 
-func set_music_mood(in_gameplay: bool, fever: bool) -> void:
+func set_music_mood(in_gameplay: bool, fever: bool, challenge_mode: bool = false) -> void:
+	_challenge_music_active = challenge_mode and in_gameplay
 	if fever and in_gameplay:
 		_bgm_target_db = -8.8
+		_bgm_chal_target_db = -12.0
 	elif in_gameplay:
 		_bgm_target_db = -10.5
+		_bgm_chal_target_db = -13.5
 	else:
 		_bgm_target_db = -15.5
+		_bgm_chal_target_db = -18.5
 
 func _build_sounds() -> void:
 	# Strictly pure Bb Major / G Minor pentatonic (Bb, C, D, F, G ONLY — verified via FFT chromagram
