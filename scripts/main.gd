@@ -3300,7 +3300,8 @@ func _draw_shop_overlay() -> void:
 		_draw_text_left(Vector2(pr.position.x + 16, pr.position.y + 54), prod["subtitle"], 11, Color("A5B4DD"), false)
 		var p_btn := Rect2(pr.position.x + pr.size.x - 98, pr.position.y + 18, 84, 40)
 		_draw_box(p_btn, Color("1B3830") if is_owned else acc, 12)
-		_draw_text_centered(p_btn.get_center(), "OWNED" if is_owned else prod["price"], 14, Color("7CFFCD") if is_owned else Color("0E1824"))
+		var disp_price: String = monet.get_display_price(prod["id"], prod["price"])
+		_draw_text_centered(p_btn.get_center(), "OWNED" if is_owned else disp_price, 14, Color("7CFFCD") if is_owned else Color("0E1824"))
 
 	_draw_box(BTN_RESTORE_RECT, Color("1D233A"), 12, Color("3A466E"), 1)
 	_draw_text_centered(BTN_RESTORE_RECT.get_center(), "RESTORE PURCHASES", 12, Color("B5C3EA"))
