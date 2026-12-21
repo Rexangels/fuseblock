@@ -7,9 +7,14 @@ extends Node
 
 const MIX_RATE: int = 22050
 var muted: bool = false
+var music_enabled: bool = true
 var haptics_enabled: bool = true
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
+var _bgm_player: AudioStreamPlayer
+var _bgm_stream: AudioStream
+var _bgm_target_db: float = -11.0
+var _bgm_target_pitch: float = 1.0
 
 var _s_pickup: AudioStreamWAV
 var _s_drop: AudioStreamWAV
@@ -36,7 +41,61 @@ func _ready() -> void:
 		p.volume_db = 0.0
 		add_child(p)
 		_pool.append(p)
+	_bgm_player = AudioStreamPlayer.new()
+	_bgm_player.volume_db = -11.0
+	add_child(_bgm_player)
 	_build_sounds()
+	_load_bgm()
+	if _bgm_stream != null:
+		_bgm_player.stream = _bgm_stream
+		if music_enabled:
+			_bgm_player.play()
+
+func _load_bgm() -> void:
+	var path: String = "res://assets/audio/bgm_chill.wav"
+	if ResourceLoader.exists(path):
+		var res = load(path)
+		if res is AudioStreamWAV:
+			res.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			res.loop_begin = 0
+			res.loop_end = int(res.get_length() * float(res.mix_rate))
+			_bgm_stream = res
+		elif res is AudioStream:
+			_bgm_stream = res
+
+func _process(delta: float) -> void:
+	if _bgm_player == null:
+		return
+	if not music_enabled:
+		if _bgm_player.playing:
+			_bgm_player.stop()
+		return
+	if not _bgm_player.playing and _bgm_stream != null:
+		_bgm_player.play()
+	_bgm_player.volume_db = lerpf(_bgm_player.volume_db, _bgm_target_db, minf(1.0, delta * 4.0))
+	_bgm_player.pitch_scale = lerpf(_bgm_player.pitch_scale, _bgm_target_pitch, minf(1.0, delta * 3.0))
+
+func set_music_enabled(enabled: bool) -> void:
+	music_enabled = enabled
+	if _bgm_player == null:
+		return
+	if music_enabled:
+		if not _bgm_player.playing and _bgm_stream != null:
+			_bgm_player.volume_db = -24.0
+			_bgm_player.play()
+	else:
+		_bgm_player.stop()
+
+func set_music_mood(in_gameplay: bool, fever: bool) -> void:
+	if fever and in_gameplay:
+		_bgm_target_db = -9.5
+		_bgm_target_pitch = 1.045
+	elif in_gameplay:
+		_bgm_target_db = -11.5
+		_bgm_target_pitch = 1.0
+	else:
+		_bgm_target_db = -15.5
+		_bgm_target_pitch = 0.985
 
 func _build_sounds() -> void:
 	_s_pickup = _make_marimba_pop(520.0, 740.0, 0.09)

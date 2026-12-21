@@ -1,6 +1,7 @@
 # Godot 4 cache & local editor files
 .godot/
 *.translation
+web/*.import
 
 # NEVER commit Android signing keys or private secrets!
 keys/

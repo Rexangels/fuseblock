@@ -117,6 +117,23 @@ const SHAPES: Array = [
 	{ "cells": [Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(1, 1)], "weight": 5 },
 ]
 
+# Chunky high-tension pieces unlocked progressively from Stage 3+ (creates real Block Blast spatial drama!)
+const HEAVY_SHAPES: Array = [
+	# 3x3 Solid Square (classic high-stakes puzzle piece!)
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(2,0), Vector2i(0,1), Vector2i(1,1), Vector2i(2,1), Vector2i(0,2), Vector2i(1,2), Vector2i(2,2)], "weight": 6 },
+	# 5x1 Horizontal & 1x5 Vertical Bars
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(2,0), Vector2i(3,0), Vector2i(4,0)], "weight": 9 },
+	{ "cells": [Vector2i(0,0), Vector2i(0,1), Vector2i(0,2), Vector2i(0,3), Vector2i(0,4)], "weight": 9 },
+	# Big 3x3 Corner L-Shapes (4 orientations)
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(2,0), Vector2i(0,1), Vector2i(0,2)], "weight": 8 },
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(2,0), Vector2i(2,1), Vector2i(2,2)], "weight": 8 },
+	{ "cells": [Vector2i(0,0), Vector2i(0,1), Vector2i(0,2), Vector2i(1,2), Vector2i(2,2)], "weight": 8 },
+	{ "cells": [Vector2i(2,0), Vector2i(2,1), Vector2i(0,2), Vector2i(1,2), Vector2i(2,2)], "weight": 8 },
+	# Chunky 3x2 and 2x3 Rectangles
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(2,0), Vector2i(0,1), Vector2i(1,1), Vector2i(2,1)], "weight": 7 },
+	{ "cells": [Vector2i(0,0), Vector2i(1,0), Vector2i(0,1), Vector2i(1,1), Vector2i(0,2), Vector2i(1,2)], "weight": 7 },
+]
+
 # 7-Day Daily Login Streak Rewards (Day-7 retention loop!)
 const DAILY_REWARDS: Array = [
 	{ "day": 1, "label": "+25 COINS", "coins": 25, "smash": 0, "bomb": 0, "shuffle": 0 },
@@ -128,23 +145,50 @@ const DAILY_REWARDS: Array = [
 	{ "day": 7, "label": "MEGA +150C & ALL!", "coins": 150, "smash": 1, "bomb": 1, "shuffle": 1 },
 ]
 
-# Symmetrical Challenge Stage obstacle patterns (Stages 5, 10, 15...)
+# 12 Handcrafted Symmetrical Layouts (used by Challenge Stages & Rotating Daily Challenges!)
 const CHALLENGE_PATTERNS: Array = [
-	# Diamond Ice Ring
+	# 1. Diamond Ice Ring
 	[Vector2i(3, 1), Vector2i(4, 1), Vector2i(1, 3), Vector2i(6, 3), Vector2i(1, 4), Vector2i(6, 4), Vector2i(3, 6), Vector2i(4, 6)],
-	# Four Corners Frost
+	# 2. Four Corners Frost
 	[Vector2i(1, 1), Vector2i(6, 1), Vector2i(2, 2), Vector2i(5, 2), Vector2i(2, 5), Vector2i(5, 5), Vector2i(1, 6), Vector2i(6, 6)],
-	# Cross Fortress
+	# 3. Cross Fortress
 	[Vector2i(3, 2), Vector2i(4, 2), Vector2i(2, 3), Vector2i(5, 3), Vector2i(2, 4), Vector2i(5, 4), Vector2i(3, 5), Vector2i(4, 5)],
+	# 4. Twin Pillars
+	[Vector2i(2, 1), Vector2i(2, 2), Vector2i(2, 5), Vector2i(2, 6), Vector2i(5, 1), Vector2i(5, 2), Vector2i(5, 5), Vector2i(5, 6)],
+	# 5. Hourglass Vault
+	[Vector2i(1, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(6, 1), Vector2i(1, 6), Vector2i(3, 6), Vector2i(4, 6), Vector2i(6, 6)],
+	# 6. Outer Brackets
+	[Vector2i(0, 2), Vector2i(0, 5), Vector2i(2, 0), Vector2i(5, 0), Vector2i(7, 2), Vector2i(7, 5), Vector2i(2, 7), Vector2i(5, 7)],
+	# 7. Diagonal Blades
+	[Vector2i(1, 1), Vector2i(2, 2), Vector2i(5, 5), Vector2i(6, 6), Vector2i(6, 1), Vector2i(5, 2), Vector2i(2, 5), Vector2i(1, 6)],
+	# 8. Checker Vault
+	[Vector2i(1, 2), Vector2i(3, 2), Vector2i(5, 2), Vector2i(2, 4), Vector2i(4, 4), Vector2i(6, 4), Vector2i(2, 6), Vector2i(5, 6)],
+	# 9. Royal Crown
+	[Vector2i(1, 2), Vector2i(3, 1), Vector2i(4, 1), Vector2i(6, 2), Vector2i(1, 5), Vector2i(2, 6), Vector2i(5, 6), Vector2i(6, 5)],
+	# 10. Spiral Gate
+	[Vector2i(2, 1), Vector2i(5, 1), Vector2i(6, 2), Vector2i(6, 5), Vector2i(5, 6), Vector2i(2, 6), Vector2i(1, 5), Vector2i(1, 2)],
+	# 11. Center Shield
+	[Vector2i(2, 2), Vector2i(3, 2), Vector2i(4, 2), Vector2i(5, 2), Vector2i(2, 5), Vector2i(3, 5), Vector2i(4, 5), Vector2i(5, 5)],
+	# 12. Starburst Grid
+	[Vector2i(3, 0), Vector2i(4, 7), Vector2i(0, 4), Vector2i(7, 3), Vector2i(2, 2), Vector2i(5, 2), Vector2i(2, 5), Vector2i(5, 5)],
 ]
 
-static func pick_seeded_shape(rng: RandomNumberGenerator) -> Array[Vector2i]:
+# Rotating Daily Challenge objectives (deterministic per calendar date!)
+const DAILY_GOALS: Array = [
+	{ "kind": "ice", "target": 6, "title": "FROST BREAKER" },
+	{ "kind": "defuse", "target": 4, "title": "BOMB SQUAD" },
+	{ "kind": "fuse", "target": 6, "title": "CRYSTAL FUSION" },
+	{ "kind": "lines", "target": 4, "title": "LINE MASTER" },
+	{ "kind": "nova", "target": 2, "title": "NOVA STORM" },
+]
+
+static func _pick_from_pool(pool: Array, rng: RandomNumberGenerator = null) -> Array[Vector2i]:
 	var total: int = 0
-	for s in SHAPES:
+	for s in pool:
 		total += s["weight"]
-	var r: int = rng.randi() % total
+	var r: int = (rng.randi() % total) if rng != null else (randi() % total)
 	var acc: int = 0
-	for s in SHAPES:
+	for s in pool:
 		acc += s["weight"]
 		if r < acc:
 			var arr: Array[Vector2i] = []
@@ -152,6 +196,19 @@ static func pick_seeded_shape(rng: RandomNumberGenerator) -> Array[Vector2i]:
 				arr.append(c)
 			return normalize_cells(arr)
 	return [Vector2i(0, 0)]
+
+static func pick_stage_shape(stage_num: int, rng: RandomNumberGenerator = null) -> Array[Vector2i]:
+	# Stages 1-2: friendly pieces only. Stage 3+: progressively introduces chunky 3x3 & 5-tile tension pieces!
+	var heavy_chance: float = 0.0
+	if stage_num >= 3:
+		heavy_chance = clampf(0.14 + float(stage_num - 3) * 0.032, 0.14, 0.36)
+	var roll: float = rng.randf() if rng != null else randf()
+	if heavy_chance > 0.0 and roll < heavy_chance:
+		return _pick_from_pool(HEAVY_SHAPES, rng)
+	return _pick_from_pool(SHAPES, rng)
+
+static func pick_seeded_shape(rng: RandomNumberGenerator) -> Array[Vector2i]:
+	return pick_stage_shape(4, rng)
 
 static func get_today_key() -> String:
 	var d: Dictionary = Time.get_date_dict_from_system()
