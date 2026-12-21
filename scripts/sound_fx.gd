@@ -13,7 +13,7 @@ var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer
 var _bgm_stream: AudioStream
-var _bgm_target_db: float = -11.0
+var _bgm_target_db: float = -13.5
 var _bgm_target_pitch: float = 1.0
 
 var _s_pickup: AudioStreamWAV
@@ -42,7 +42,7 @@ func _ready() -> void:
 		add_child(p)
 		_pool.append(p)
 	_bgm_player = AudioStreamPlayer.new()
-	_bgm_player.volume_db = -11.0
+	_bgm_player.volume_db = -13.5
 	add_child(_bgm_player)
 	_build_sounds()
 	_load_bgm()
@@ -52,10 +52,13 @@ func _ready() -> void:
 			_bgm_player.play()
 
 func _load_bgm() -> void:
-	var path: String = "res://assets/audio/bgm_chill.wav"
+	var path: String = "res://assets/audio/bgm_velvet_midnight.ogg"
 	if ResourceLoader.exists(path):
 		var res = load(path)
-		if res is AudioStreamWAV:
+		if res is AudioStreamOggVorbis:
+			res.loop = true
+			_bgm_stream = res
+		elif res is AudioStreamWAV:
 			res.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			res.loop_begin = 0
 			res.loop_end = int(res.get_length() * float(res.mix_rate))
@@ -88,38 +91,39 @@ func set_music_enabled(enabled: bool) -> void:
 
 func set_music_mood(in_gameplay: bool, fever: bool) -> void:
 	if fever and in_gameplay:
-		_bgm_target_db = -9.5
-		_bgm_target_pitch = 1.045
+		_bgm_target_db = -11.0
+		_bgm_target_pitch = 1.03
 	elif in_gameplay:
-		_bgm_target_db = -11.5
+		_bgm_target_db = -13.5
 		_bgm_target_pitch = 1.0
 	else:
-		_bgm_target_db = -15.5
-		_bgm_target_pitch = 0.985
+		_bgm_target_db = -18.5
+		_bgm_target_pitch = 0.99
 
 func _build_sounds() -> void:
-	_s_pickup = _make_marimba_pop(520.0, 740.0, 0.09)
-	_s_btn = _make_marimba_pop(640.0, 880.0, 0.07)
-	_s_drop = _make_wood_thock(260.0, 0.11)
-	_s_invalid = _make_two_tone(185.0, 130.0, 0.17)
+	# Harmonically tuned to Bb Major / G Minor pentatonic so every chime sings in key with Velvet Midnight Path!
+	_s_pickup = _make_marimba_pop(466.16, 698.46, 0.09)
+	_s_btn = _make_marimba_pop(587.33, 783.99, 0.07)
+	_s_drop = _make_wood_thock(233.08, 0.11)
+	_s_invalid = _make_two_tone(174.61, 130.81, 0.17)
 	_s_zap = _make_zap(0.30)
 	_s_hammer = _make_hammer(0.24)
-	_s_gameover = _make_arpeggio([392.0, 349.23, 311.13, 261.63], 0.14)
+	_s_gameover = _make_arpeggio([349.23, 311.13, 293.66, 233.08], 0.14)
 	_s_nova = _make_nova_boom()
-	_s_fever = _make_arpeggio([392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5], 0.055)
-	_s_stage_clear = _make_arpeggio([523.25, 659.25, 783.99, 1046.5, 987.77, 1318.5], 0.068)
-	_s_defuse = _make_crystal_chord([659.25, 987.77, 1318.5], 0.28)
+	_s_fever = _make_arpeggio([349.23, 466.16, 587.33, 698.46, 932.33, 1174.66], 0.055)
+	_s_stage_clear = _make_arpeggio([466.16, 587.33, 698.46, 932.33, 880.0, 1174.66], 0.068)
+	_s_defuse = _make_crystal_chord([587.33, 880.0, 1174.66], 0.28)
 	_s_stone = _make_stone_crumble(0.28)
-	_s_coin = _make_arpeggio([1046.5, 1567.98], 0.055)
+	_s_coin = _make_arpeggio([932.33, 1396.91], 0.055)
 	_s_ice = _make_ice_shatter(0.24)
-	_s_chest = _make_arpeggio([523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98], 0.058)
+	_s_chest = _make_arpeggio([466.16, 587.33, 698.46, 932.33, 1174.66, 1396.91], 0.058)
 	_s_tick = _make_tick(0.06)
 
-	_s_fuse_tiers.append(_make_crystal_chord([440.0, 554.37, 659.25], 0.28))
-	_s_fuse_tiers.append(_make_crystal_chord([523.25, 659.25, 783.99, 1046.5], 0.36))
-	_s_fuse_tiers.append(_make_arpeggio([659.25, 783.99, 987.77, 1318.5, 1567.98], 0.055))
+	_s_fuse_tiers.append(_make_crystal_chord([392.0, 466.16, 587.33], 0.28))
+	_s_fuse_tiers.append(_make_crystal_chord([466.16, 587.33, 698.46, 932.33], 0.36))
+	_s_fuse_tiers.append(_make_arpeggio([587.33, 698.46, 880.0, 1174.66, 1396.91], 0.055))
 
-	var pentatonic: Array[float] = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99]
+	var pentatonic: Array[float] = [233.08, 261.63, 293.66, 349.23, 392.0, 466.16, 523.25, 587.33, 698.46]
 	for f in pentatonic:
 		_s_clear_notes.append(_make_crystal_chord([f, f * 1.5, f * 2.0], 0.30))
 
@@ -318,7 +322,7 @@ func _make_nova_boom() -> AudioStreamWAV:
 	var s := PackedFloat32Array()
 	s.resize(n)
 	var sub_ph: float = 0.0
-	var notes: Array[float] = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98]
+	var notes: Array[float] = [466.16, 587.33, 698.46, 932.33, 1174.66, 1396.91]
 	for i in range(n):
 		var t: float = float(i) / float(n)
 		var sub_f: float = lerpf(135.0, 42.0, pow(t, 0.5))
