@@ -57,23 +57,29 @@ const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(115, 522, 310, 48)
 const BTN_PRIVACY_RECT: Rect2 = Rect2(165, 584, 210, 34)
 
 # Refill mini-modal buttons
-const BTN_REFILL_AD_RECT: Rect2 = Rect2(115, 466, 310, 54)
-const BTN_REFILL_COIN_RECT: Rect2 = Rect2(115, 532, 310, 50)
-const BTN_REFILL_CLOSE_RECT: Rect2 = Rect2(185, 596, 170, 38)
+const BTN_REFILL_AD_RECT: Rect2 = Rect2(94, 434, 352, 52)
+const BTN_REFILL_COIN_RECT: Rect2 = Rect2(94, 498, 170, 62)
+const BTN_REFILL_PACK3_RECT: Rect2 = Rect2(276, 498, 170, 62)
+const BTN_REFILL_SHOP_RECT: Rect2 = Rect2(140, 574, 260, 32)
+const BTN_REFILL_CLOSE_RECT: Rect2 = Rect2(130, 620, 280, 48)
 
 # Shop modal buttons
 const BTN_SHOP_CLOSE_RECT: Rect2 = Rect2(446, 114, 44, 44)
-const BTN_RESTORE_RECT: Rect2 = Rect2(150, 824, 240, 38)
+const BTN_SHOP_TAB_ITEMS: Rect2 = Rect2(54, 168, 210, 40)
+const BTN_SHOP_TAB_PACKS: Rect2 = Rect2(276, 168, 210, 40)
+const BTN_SHOP_GOTO_PACKS: Rect2 = Rect2(84, 712, 372, 48)
+const BTN_RESTORE_RECT: Rect2 = Rect2(150, 666, 240, 40)
 const BTN_IAP_CONFIRM_RECT: Rect2 = Rect2(115, 496, 310, 52)
 const BTN_IAP_CANCEL_RECT: Rect2 = Rect2(115, 560, 310, 46)
 
 const SAVE_PATH: String = "user://fuseblock_save.cfg"
 const FUSE_CHARGE_GOAL: int = 15
-const MAX_SMASH: int = 5
-const MAX_BOMB: int = 4
-const MAX_SHUFFLE: int = 4
+const MAX_SMASH: int = 99
+const MAX_BOMB: int = 99
+const MAX_SHUFFLE: int = 99
 const FEVER_THRESHOLD: int = 6
 const REFILL_COIN_COST: int = 45
+const REFILL_PACK3_COST: int = 120
 
 enum State { TITLE, PLAYING, STAGE_CLEAR, GAME_OVER, PAUSED, SHOP, REFILL, DAILY_LOGIN, IAP_CONFIRM }
 enum PowerMode { NONE, SMASH, BOMB }
@@ -163,10 +169,12 @@ var goal_orbs: Array = []
 var bounty_color: int = 0
 var quiet_streak: int = 0
 
-# Refill modal target ("smash", "bomb", "shuffle")
+# Refill modal target ("smash", "bomb", "shuffle") & Shop tab
 var refill_target: String = ""
+var shop_tab: int = 0 # 0 = Power-Ups & Themes, 1 = Coin Packs & VIP
 var shop_toast: String = ""
 var shop_toast_timer: float = 0.0
+var ui_icons: Dictionary = {}
 
 # Drag + Smooth Snap-Back state
 var dragging_slot: int = -1
@@ -197,6 +205,7 @@ var font_med: Font
 func _ready() -> void:
 	randomize()
 	_init_fonts()
+	_load_ui_icons()
 	_dyn_sb = StyleBoxFlat.new()
 	gem_art = GemArt.new()
 	sfx = SoundFX.new()
@@ -232,6 +241,29 @@ func _init_fonts() -> void:
 	font_med = _load_ttf("res://assets/fonts/GameMed.ttf")
 	if font_med == ThemeDB.fallback_font:
 		font_med = font_bold
+
+func _load_ui_icons() -> void:
+	var names: Array[String] = ["smash", "bomb", "shuffle", "coin", "crown", "gear", "chest", "daily"]
+	for nm in names:
+		var path: String = "res://assets/icons/%s.png" % nm
+		if ResourceLoader.exists(path):
+			var tex = load(path)
+			if tex is Texture2D:
+				ui_icons[nm] = tex
+				continue
+		var abs_img := Image.new()
+		if abs_img.load(path) == OK:
+			ui_icons[nm] = ImageTexture.create_from_image(abs_img)
+
+func _draw_ui_icon(name: String, center: Vector2, size: float, tint: Color = Color.WHITE) -> bool:
+	if not ui_icons.has(name):
+		return false
+	var tex: Texture2D = ui_icons[name]
+	if tex == null:
+		return false
+	var r := Rect2(center - Vector2(size * 0.5, size * 0.5), Vector2(size, size))
+	draw_texture_rect(tex, r, false, tint)
+	return true
 
 func _apply_theme(id: String) -> void:
 	theme_id = id
@@ -1809,9 +1841,9 @@ func _on_purchase_completed(product_id: String) -> void:
 		"remove_ads":
 			_show_shop_toast("ADS REMOVED FOREVER!")
 		"starter_pack":
-			smash_count = MAX_SMASH
-			bomb_count = MAX_BOMB
-			shuffle_count = MAX_SHUFFLE
+			smash_count = mini(MAX_SMASH, smash_count + 3)
+			bomb_count = mini(MAX_BOMB, bomb_count + 3)
+			shuffle_count = mini(MAX_SHUFFLE, shuffle_count + 3)
 			coins += 500
 			if not unlocked_themes.has("sunset"):
 				unlocked_themes.append("sunset")
@@ -1833,6 +1865,41 @@ func _on_restore_completed(restored_ids: Array) -> void:
 		_show_shop_toast("PURCHASES RESTORED!")
 		sfx.coin()
 	_save_game(return_state == State.PLAYING or return_state == State.PAUSED)
+
+func _powerup_count(kind: String) -> int:
+	match kind:
+		"smash": return smash_count
+		"bomb": return bomb_count
+		"shuffle": return shuffle_count
+	return 0
+
+func _buy_powerup_with_coins(kind: String, qty: int, cost: int, from_shop: bool = false) -> bool:
+	var cur: int = _powerup_count(kind)
+	if cur >= MAX_SMASH:
+		sfx.invalid()
+		_show_shop_toast("%s AT MAX (%d)!" % [kind.to_upper(), MAX_SMASH])
+		return false
+	if coins < cost:
+		sfx.invalid()
+		if from_shop:
+			_show_shop_toast("NEED %d MORE COINS!" % (cost - coins))
+		else:
+			return_state = State.PLAYING
+			shop_tab = 1
+			state = State.SHOP
+			_show_shop_toast("NEED %d COINS — GET COIN PACKS!" % cost)
+		return false
+	coins -= cost
+	if kind == "smash":
+		smash_count = mini(MAX_SMASH, smash_count + qty)
+	elif kind == "bomb":
+		bomb_count = mini(MAX_BOMB, bomb_count + qty)
+	elif kind == "shuffle":
+		shuffle_count = mini(MAX_SHUFFLE, shuffle_count + qty)
+	sfx.coin()
+	_show_shop_toast("+%d %s ADDED! (NOW %d)" % [qty, kind.to_upper(), _powerup_count(kind)])
+	_save_game(return_state == State.PLAYING or return_state == State.PAUSED or state == State.REFILL)
+	return true
 
 func _show_shop_toast(msg: String) -> void:
 	shop_toast = msg
@@ -2006,19 +2073,14 @@ func _on_press(pos: Vector2) -> void:
 		if BTN_REFILL_AD_RECT.has_point(pos):
 			monet.show_rewarded("refill_" + refill_target, "FREE +1 " + refill_target.to_upper())
 		elif BTN_REFILL_COIN_RECT.has_point(pos):
-			if coins >= REFILL_COIN_COST:
-				coins -= REFILL_COIN_COST
-				if refill_target == "smash": smash_count = mini(MAX_SMASH, smash_count + 1)
-				elif refill_target == "bomb": bomb_count = mini(MAX_BOMB, bomb_count + 1)
-				elif refill_target == "shuffle": shuffle_count = mini(MAX_SHUFFLE, shuffle_count + 1)
-				state = return_state
-				sfx.coin()
-				_save_game(state == State.PLAYING)
-			else:
-				sfx.invalid()
-				return_state = State.PLAYING
-				state = State.SHOP
-				_show_shop_toast("NEED %d COINS — GET COINS HERE!" % REFILL_COIN_COST)
+			_buy_powerup_with_coins(refill_target, 1, REFILL_COIN_COST, false)
+		elif BTN_REFILL_PACK3_RECT.has_point(pos):
+			_buy_powerup_with_coins(refill_target, 3, REFILL_PACK3_COST, false)
+		elif BTN_REFILL_SHOP_RECT.has_point(pos):
+			return_state = State.PLAYING
+			shop_tab = 1
+			state = State.SHOP
+			sfx.button()
 		elif BTN_REFILL_CLOSE_RECT.has_point(pos):
 			state = return_state
 			sfx.button()
@@ -2101,57 +2163,95 @@ func _on_shop_press(pos: Vector2) -> void:
 		state = return_state
 		sfx.button()
 		return
-	if BTN_RESTORE_RECT.has_point(pos):
-		monet.restore_purchases()
-		sfx.button()
+	if BTN_SHOP_TAB_ITEMS.has_point(pos):
+		if shop_tab != 0:
+			shop_tab = 0
+			sfx.button()
 		return
-	# Theme cards (2x2 grid at y=206..386)
-	for i in range(GameData.THEMES.size()):
-		var tr: Rect2 = _shop_theme_rect(i)
-		if tr.has_point(pos):
-			var t: Dictionary = GameData.THEMES[i]
-			var tid: String = t["id"]
-			if unlocked_themes.has(tid):
-				_apply_theme(tid)
-				sfx.button()
-				_show_shop_toast("EQUIPPED: " + t["name"].to_upper())
-				_save_game(return_state == State.PLAYING or return_state == State.PAUSED)
-			elif coins >= int(t["price"]):
-				coins -= int(t["price"])
-				unlocked_themes.append(tid)
-				_apply_theme(tid)
-				sfx.stage_clear()
-				_show_shop_toast("UNLOCKED: " + t["name"].to_upper())
-				_save_game(return_state == State.PLAYING or return_state == State.PAUSED)
-			else:
-				sfx.invalid()
-				_show_shop_toast("NEED %d MORE COINS" % (int(t["price"]) - coins))
-			return
-	# IAP Store packs (4 rows at y=444..796)
-	for i in range(Monetization.PRODUCTS.size()):
-		var pr: Rect2 = _shop_product_rect(i)
-		if pr.has_point(pos):
-			var prod: Dictionary = Monetization.PRODUCTS[i]
-			var is_owned: bool = (prod["id"] == "remove_ads" and monet.remove_ads) or (prod["id"] == "starter_pack" and monet.starter_pack_owned)
-			if is_owned:
-				sfx.invalid()
+	if BTN_SHOP_TAB_PACKS.has_point(pos):
+		if shop_tab != 1:
+			shop_tab = 1
+			sfx.button()
+		return
+
+	if shop_tab == 0:
+		# Power-Up cards: +1 (45C) and +3 (120C) repeatable purchase buttons!
+		var p_kinds: Array[String] = ["smash", "bomb", "shuffle"]
+		for i in range(3):
+			var r1: Rect2 = _shop_powerup_btn1_rect(i)
+			var r3: Rect2 = _shop_powerup_btn3_rect(i)
+			if r1.has_point(pos):
+				_buy_powerup_with_coins(p_kinds[i], 1, REFILL_COIN_COST, true)
 				return
-			if monet.is_mock_mode:
-				# On desktop preview, show an explicit test confirmation so you never accidentally unlock everything free!
-				pending_iap_product = prod
-				state = State.IAP_CONFIRM
-				sfx.button()
-			else:
-				monet.purchase_product(prod["id"])
+			if r3.has_point(pos):
+				_buy_powerup_with_coins(p_kinds[i], 3, REFILL_PACK3_COST, true)
+				return
+		# Board Themes (2x2 grid)
+		for i in range(GameData.THEMES.size()):
+			var tr: Rect2 = _shop_theme_rect(i)
+			if tr.has_point(pos):
+				var t: Dictionary = GameData.THEMES[i]
+				var tid: String = t["id"]
+				if unlocked_themes.has(tid):
+					_apply_theme(tid)
+					sfx.button()
+					_show_shop_toast("EQUIPPED: " + t["name"].to_upper())
+					_save_game(return_state == State.PLAYING or return_state == State.PAUSED)
+				elif coins >= int(t["price"]):
+					coins -= int(t["price"])
+					unlocked_themes.append(tid)
+					_apply_theme(tid)
+					sfx.stage_clear()
+					_show_shop_toast("UNLOCKED: " + t["name"].to_upper())
+					_save_game(return_state == State.PLAYING or return_state == State.PAUSED)
+				else:
+					sfx.invalid()
+					_show_shop_toast("NEED %d MORE COINS" % (int(t["price"]) - coins))
+				return
+		if BTN_SHOP_GOTO_PACKS.has_point(pos):
+			shop_tab = 1
+			sfx.button()
 			return
+	else:
+		if BTN_RESTORE_RECT.has_point(pos):
+			monet.restore_purchases()
+			sfx.button()
+			return
+		# IAP Store packs (4 rows)
+		for i in range(Monetization.PRODUCTS.size()):
+			var pr: Rect2 = _shop_product_rect(i)
+			if pr.has_point(pos):
+				var prod: Dictionary = Monetization.PRODUCTS[i]
+				var is_owned: bool = (prod["id"] == "remove_ads" and monet.remove_ads) or (prod["id"] == "starter_pack" and monet.starter_pack_owned)
+				if is_owned:
+					sfx.invalid()
+					return
+				if monet.is_mock_mode:
+					pending_iap_product = prod
+					state = State.IAP_CONFIRM
+					sfx.button()
+				else:
+					monet.purchase_product(prod["id"])
+				return
+
+func _shop_powerup_card_rect(i: int) -> Rect2:
+	return Rect2(54.0 + i * 147.0, 244.0, 138.0, 214.0)
+
+func _shop_powerup_btn1_rect(i: int) -> Rect2:
+	var cr: Rect2 = _shop_powerup_card_rect(i)
+	return Rect2(cr.position.x + 10.0, cr.position.y + 126.0, cr.size.x - 20.0, 34.0)
+
+func _shop_powerup_btn3_rect(i: int) -> Rect2:
+	var cr: Rect2 = _shop_powerup_card_rect(i)
+	return Rect2(cr.position.x + 10.0, cr.position.y + 166.0, cr.size.x - 20.0, 38.0)
 
 func _shop_theme_rect(i: int) -> Rect2:
 	var col_i: int = i % 2
 	var row_i: int = int(i / 2)
-	return Rect2(54.0 + col_i * 222.0, 206.0 + row_i * 94.0, 210.0, 82.0)
+	return Rect2(54.0 + col_i * 222.0, 502.0 + row_i * 94.0, 210.0, 82.0)
 
 func _shop_product_rect(i: int) -> Rect2:
-	return Rect2(54.0, 444.0 + i * 88.0, 432.0, 76.0)
+	return Rect2(54.0, 258.0 + i * 96.0, 432.0, 82.0)
 
 func _on_move(pos: Vector2) -> void:
 	if state != State.PLAYING:
@@ -2425,7 +2525,9 @@ func _draw_glossy_btn(rect: Rect2, base: Color, radius: int, lip_h: float = 4.5,
 	var gloss := Rect2(face.position.x + 6.0, face.position.y + 3.0, face.size.x - 12.0, maxf(5.0, face.size.y * 0.36))
 	_draw_box(gloss, Color(1.0, 1.0, 1.0, 0.20), maxi(3, radius - 4))
 
-func _draw_crown_icon(center: Vector2, col: Color) -> void:
+func _draw_crown_icon(center: Vector2, col: Color, sz: float = 28.0) -> void:
+	if _draw_ui_icon("crown", center, sz):
+		return
 	var pts := PackedVector2Array([
 		center + Vector2(-8, 5),
 		center + Vector2(-9, -4),
@@ -2437,8 +2539,10 @@ func _draw_crown_icon(center: Vector2, col: Color) -> void:
 	])
 	draw_colored_polygon(pts, col)
 
-func _draw_hammer_icon(center: Vector2, col: Color) -> void:
-	# Crisp diagonal mallet icon
+func _draw_hammer_icon(center: Vector2, col: Color, sz: float = 34.0, dim: bool = false) -> void:
+	var tint := Color(0.55, 0.58, 0.68, 0.72) if dim else Color.WHITE
+	if _draw_ui_icon("smash", center, sz, tint):
+		return
 	draw_line(center + Vector2(-6, 7), center + Vector2(3, -2), col.darkened(0.2), 3.5)
 	var head := PackedVector2Array([
 		center + Vector2(-3, -7),
@@ -2448,17 +2552,29 @@ func _draw_hammer_icon(center: Vector2, col: Color) -> void:
 	])
 	draw_colored_polygon(head, col)
 
-func _draw_bomb_icon(center: Vector2, col: Color) -> void:
+func _draw_bomb_icon(center: Vector2, col: Color, sz: float = 34.0, dim: bool = false) -> void:
+	var tint := Color(0.55, 0.58, 0.68, 0.72) if dim else Color.WHITE
+	if _draw_ui_icon("bomb", center, sz, tint):
+		return
 	draw_circle(center + Vector2(-1, 2), 7.0, col)
 	draw_circle(center + Vector2(-3, 0), 2.2, Color(1, 1, 1, 0.55))
 	draw_line(center + Vector2(2, -4), center + Vector2(7, -8), Color("FFD86B"), 2.2)
 	draw_circle(center + Vector2(8, -8), 2.5, Color("FFF4B8"))
 
-func _draw_shuffle_icon(center: Vector2, col: Color) -> void:
+func _draw_shuffle_icon(center: Vector2, col: Color, sz: float = 34.0, dim: bool = false) -> void:
+	var tint := Color(0.55, 0.58, 0.68, 0.72) if dim else Color.WHITE
+	if _draw_ui_icon("shuffle", center, sz, tint):
+		return
 	draw_arc(center, 6.5, 0.3, PI * 0.92, 12, col, 2.4)
 	draw_arc(center, 6.5, PI + 0.3, TAU - 0.25, 12, col, 2.4)
 	draw_circle(center + Vector2(6.5, 0.5), 2.0, col)
 	draw_circle(center + Vector2(-6.5, -0.5), 2.0, col)
+
+func _draw_powerup_icon_by_kind(kind: String, center: Vector2, sz: float, dim: bool = false) -> void:
+	match kind:
+		"smash": _draw_hammer_icon(center, Color("FFE68A"), sz, dim)
+		"bomb": _draw_bomb_icon(center, Color("FFB899"), sz, dim)
+		"shuffle": _draw_shuffle_icon(center, Color("9DF8FF"), sz, dim)
 
 func _draw_text_left(pos: Vector2, text: String, size: int, col: Color, bold: bool = true) -> void:
 	var f: Font = font_bold if bold else font_med
@@ -2473,11 +2589,15 @@ func _draw_star(center: Vector2, r_outer: float, r_inner: float, points: int, ro
 	draw_colored_polygon(pts, col)
 
 func _draw_coin_icon(center: Vector2, r: float) -> void:
+	if _draw_ui_icon("coin", center, r * 2.5):
+		return
 	draw_circle(center, r, Color("F5A623"))
 	draw_circle(center, r * 0.78, Color("FFD86B"))
 	draw_circle(center + Vector2(-r * 0.22, -r * 0.22), r * 0.22, Color("FFF4C2"))
 
-func _draw_gear_icon(center: Vector2, col: Color) -> void:
+func _draw_gear_icon(center: Vector2, col: Color, sz: float = 28.0) -> void:
+	if _draw_ui_icon("gear", center, sz):
+		return
 	draw_arc(center, 7.5, 0.0, TAU, 18, col, 2.5)
 	for i in range(6):
 		var a: float = float(i) * TAU / 6.0
@@ -2892,27 +3012,27 @@ func _draw_charge_bar() -> void:
 
 	var stuck_save: bool = state == State.PLAYING and not _has_any_playable_move() and _has_any_powerup()
 
-	# 1. SMASH — Glossy 3D Amber Pill with Hammer Icon & Corner Count Badge!
+	# 1. SMASH — Glossy 3D Amber Pill with 3D Hammer Icon & Corner Count Badge!
 	var s_active: bool = (power_mode == PowerMode.SMASH)
 	var s_base: Color = Color("D98C16") if s_active else (Color("5E4316") if smash_count > 0 else Color("232638"))
 	_draw_glossy_btn(BTN_SMASH_RECT, s_base, 14, 4.5, Color("FFD86B") if (s_active or (stuck_save and smash_count > 0)) else Color("A87A2A"), 2 if s_active else 1)
-	_draw_hammer_icon(Vector2(BTN_SMASH_RECT.position.x + 26.0, BTN_SMASH_RECT.get_center().y - 2.0), Color("FFE68A") if smash_count > 0 else Color("6B7394"))
-	_draw_text_shadow(Vector2(BTN_SMASH_RECT.get_center().x + 6.0, BTN_SMASH_RECT.get_center().y - 2.0), "CANCEL" if s_active else "SMASH", 13, Color.WHITE if smash_count > 0 else Color("8C96B8"), true, 1.5)
+	_draw_hammer_icon(Vector2(BTN_SMASH_RECT.position.x + 25.0, BTN_SMASH_RECT.get_center().y - 2.0), Color("FFE68A") if smash_count > 0 else Color("6B7394"), 34.0, smash_count <= 0)
+	_draw_text_shadow(Vector2(BTN_SMASH_RECT.get_center().x + 9.0, BTN_SMASH_RECT.get_center().y - 2.0), "CANCEL" if s_active else "SMASH", 13, Color.WHITE if smash_count > 0 else Color("8C96B8"), true, 1.5)
 	_draw_count_badge(Vector2(BTN_SMASH_RECT.position.x + BTN_SMASH_RECT.size.x - 14.0, BTN_SMASH_RECT.position.y + 11.0), smash_count, Color("FFD86B"))
 
-	# 2. BOMB 3x3 — Glossy 3D Coral-Orange Pill with Bomb Icon & Corner Count Badge!
+	# 2. BOMB 3x3 — Glossy 3D Coral-Orange Pill with 3D Bomb Icon & Corner Count Badge!
 	var b_active: bool = (power_mode == PowerMode.BOMB)
 	var b_base: Color = Color("D94A2B") if b_active else (Color("63271D") if bomb_count > 0 else Color("232638"))
 	_draw_glossy_btn(BTN_BOMB_RECT, b_base, 14, 4.5, Color("FF9C70") if (b_active or (stuck_save and bomb_count > 0)) else Color("B55440"), 2 if b_active else 1)
-	_draw_bomb_icon(Vector2(BTN_BOMB_RECT.position.x + 26.0, BTN_BOMB_RECT.get_center().y - 1.0), Color("FFB899") if bomb_count > 0 else Color("6B7394"))
-	_draw_text_shadow(Vector2(BTN_BOMB_RECT.get_center().x + 6.0, BTN_BOMB_RECT.get_center().y - 2.0), "CANCEL" if b_active else "BOMB", 13, Color.WHITE if bomb_count > 0 else Color("8C96B8"), true, 1.5)
+	_draw_bomb_icon(Vector2(BTN_BOMB_RECT.position.x + 25.0, BTN_BOMB_RECT.get_center().y - 2.0), Color("FFB899") if bomb_count > 0 else Color("6B7394"), 34.0, bomb_count <= 0)
+	_draw_text_shadow(Vector2(BTN_BOMB_RECT.get_center().x + 9.0, BTN_BOMB_RECT.get_center().y - 2.0), "CANCEL" if b_active else "BOMB", 13, Color.WHITE if bomb_count > 0 else Color("8C96B8"), true, 1.5)
 	_draw_count_badge(Vector2(BTN_BOMB_RECT.position.x + BTN_BOMB_RECT.size.x - 14.0, BTN_BOMB_RECT.position.y + 11.0), bomb_count, Color("FF9C70"))
 
-	# 3. SHUFFLE — Glossy 3D Cyan Pill with Arrows Icon & Corner Count Badge!
+	# 3. SHUFFLE — Glossy 3D Cyan Pill with 3D Arrows Icon & Corner Count Badge!
 	var r_base: Color = Color("1A5C75") if (stuck_save and shuffle_count > 0) else (Color("184863") if shuffle_count > 0 else Color("232638"))
 	_draw_glossy_btn(BTN_SHUFFLE_RECT, r_base, 14, 4.5, Color("7CF5FF") if (stuck_save and shuffle_count > 0) else Color("3B8AA8"), 2 if (stuck_save and shuffle_count > 0) else 1)
-	_draw_shuffle_icon(Vector2(BTN_SHUFFLE_RECT.position.x + 24.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), Color("9DF8FF") if shuffle_count > 0 else Color("6B7394"))
-	_draw_text_shadow(Vector2(BTN_SHUFFLE_RECT.get_center().x + 8.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), "SHUFFLE", 13, Color.WHITE if shuffle_count > 0 else Color("8C96B8"), true, 1.5)
+	_draw_shuffle_icon(Vector2(BTN_SHUFFLE_RECT.position.x + 24.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), Color("9DF8FF") if shuffle_count > 0 else Color("6B7394"), 32.0, shuffle_count <= 0)
+	_draw_text_shadow(Vector2(BTN_SHUFFLE_RECT.get_center().x + 11.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), "SHUFFLE", 12, Color.WHITE if shuffle_count > 0 else Color("8C96B8"), true, 1.5)
 	_draw_count_badge(Vector2(BTN_SHUFFLE_RECT.position.x + BTN_SHUFFLE_RECT.size.x - 14.0, BTN_SHUFFLE_RECT.position.y + 11.0), shuffle_count, Color("7CF5FF"))
 
 func _draw_count_badge(center: Vector2, count: int, col: Color) -> void:
@@ -3109,11 +3229,12 @@ func _draw_title_overlay() -> void:
 	var play_lbl: String = ("CONTINUE  (STAGE %d)" % saved_run_stage) if has_saved_run else "PLAY"
 	_draw_text_shadow(BTN_PLAY_RECT.get_center() + Vector2(0, -2.0), play_lbl, 21 if has_saved_run else 26, Color.WHITE, true, 2.0)
 
-	# Daily Challenge button!
+	# Daily Challenge button with 3D Daily Medal icon!
 	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
 	_draw_glossy_btn(BTN_DAILY_RECT, Color("1A5E7A") if not daily_done else Color("1F5C43"), 16, 4.5, Color("70E8FF") if not daily_done else Color("7CFFCD"), 2)
+	_draw_ui_icon("daily", Vector2(BTN_DAILY_RECT.position.x + 28.0, BTN_DAILY_RECT.get_center().y - 2.0), 34.0)
 	var d_lbl: String = ("DAILY CHALLENGE  •  %s  (+45C)" % GameData.get_today_pretty()) if not daily_done else ("DAILY DONE (%s)  •  REPLAY" % GameData.get_today_pretty())
-	_draw_text_shadow(BTN_DAILY_RECT.get_center() + Vector2(0, -2.0), d_lbl, 13, Color.WHITE, true, 1.5)
+	_draw_text_shadow(BTN_DAILY_RECT.get_center() + Vector2(12.0, -2.0), d_lbl, 12, Color.WHITE, true, 1.5)
 
 	if has_saved_run:
 		_draw_glossy_btn(BTN_NEW_FROM_TITLE_RECT, Color("2E3960"), 14, 4.0, Color("5C6EA8"), 1)
@@ -3161,12 +3282,15 @@ func _draw_stage_clear_overlay() -> void:
 	var bd_col: Color = Color("FFD86B") if last_stage_chest else Color("2ED8A3")
 	_draw_box(Rect2(56, 218, 428, 464), Color(0.10, 0.14, 0.23, 0.98), 28, bd_col, 3)
 
-	draw_circle(Vector2(VIEW_W * 0.5, 272), 28.0, bd_col)
 	if last_stage_chest:
-		_draw_star(Vector2(VIEW_W * 0.5, 272), 16.0, 7.0, 5, -PI * 0.5, Color("1A1405"))
+		if not _draw_ui_icon("chest", Vector2(VIEW_W * 0.5, 270), 68.0):
+			draw_circle(Vector2(VIEW_W * 0.5, 272), 28.0, bd_col)
+			_draw_star(Vector2(VIEW_W * 0.5, 272), 16.0, 7.0, 5, -PI * 0.5, Color("1A1405"))
 	else:
-		draw_line(Vector2(VIEW_W * 0.5 - 11, 272), Vector2(VIEW_W * 0.5 - 3, 281), Color("0D241C"), 5.0)
-		draw_line(Vector2(VIEW_W * 0.5 - 3, 281), Vector2(VIEW_W * 0.5 + 13, 263), Color("0D241C"), 5.0)
+		if not _draw_ui_icon("daily" if is_daily_mode else "crown", Vector2(VIEW_W * 0.5, 270), 60.0):
+			draw_circle(Vector2(VIEW_W * 0.5, 272), 28.0, bd_col)
+			draw_line(Vector2(VIEW_W * 0.5 - 11, 272), Vector2(VIEW_W * 0.5 - 3, 281), Color("0D241C"), 5.0)
+			draw_line(Vector2(VIEW_W * 0.5 - 3, 281), Vector2(VIEW_W * 0.5 + 13, 263), Color("0D241C"), 5.0)
 
 	var win_title: String = "DAILY COMPLETE!" if is_daily_mode else ("STAR CHEST UNLOCKED!" if last_stage_chest else "STAGE %d COMPLETE!" % stage_clear_num)
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 330), win_title, 27, Color("FFE68A") if last_stage_chest else Color("7CFFCD"))
@@ -3250,66 +3374,136 @@ func _draw_pause_overlay() -> void:
 
 func _draw_refill_overlay() -> void:
 	_draw_modal_scrim()
-	_draw_box(Rect2(72, 344, 396, 306), Color(0.11, 0.13, 0.22, 0.98), 26, Color("FFB02E"), 2)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 390), "OUT OF %s!" % refill_target.to_upper(), 26, Color("FFE68A"))
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 426), "Refill +1 immediately or earn via Power Charge.", 13, Color("B5C2E8"), false)
+	var card := Rect2(64, 286, 412, 404)
+	_draw_box(card, Color(0.10, 0.13, 0.22, 0.98), 28, Color("FFB02E"), 2)
 
-	_draw_box(BTN_REFILL_AD_RECT, Color("2ED8A3"), 16, Color("A4FFE1"), 2)
-	_draw_text_centered(BTN_REFILL_AD_RECT.get_center(), "+1 FREE  •  WATCH AD", 17, Color("0F241D"))
+	# Big 3D Nano Banana Power-Up Icon + Live Stock Counter!
+	_draw_powerup_icon_by_kind(refill_target, Vector2(VIEW_W * 0.5, 336), 62.0)
+	var cur_stock: int = _powerup_count(refill_target)
+	var title_txt: String = ("OUT OF %s!" % refill_target.to_upper()) if cur_stock == 0 else ("%s STOCK: %d" % [refill_target.to_upper(), cur_stock])
+	_draw_text_shadow(Vector2(VIEW_W * 0.5, 384), title_txt, 24, Color("FFE68A") if cur_stock == 0 else Color("7CFFCD"), true, 2.0)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 412), "Buy +1 or +3 as many times as you like!", 12, Color("B5C2E8"), false)
 
-	_draw_box(BTN_REFILL_COIN_RECT, Color("2F2A46"), 16, Color("FFD86B"), 2)
-	_draw_text_centered(BTN_REFILL_COIN_RECT.get_center(), "BUY +1 FOR %d COINS  (YOU HAVE %d)" % [REFILL_COIN_COST, coins], 13, Color("FFE68A"))
+	_draw_glossy_btn(BTN_REFILL_AD_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
+	_draw_text_shadow(BTN_REFILL_AD_RECT.get_center() + Vector2(0, -2.0), "+1 FREE  •  WATCH AD", 16, Color.WHITE, true, 1.5)
 
-	_draw_text_centered(BTN_REFILL_CLOSE_RECT.get_center(), "NOT NOW", 14, Color("8C99C2"))
+	# +1 Single Buy Button
+	var can_1: bool = coins >= REFILL_COIN_COST
+	_draw_glossy_btn(BTN_REFILL_COIN_RECT, Color("3A335C") if can_1 else Color("212538"), 16, 4.5, Color("FFD86B") if can_1 else Color("4A5478"), 2 if can_1 else 1)
+	_draw_text_shadow(Vector2(BTN_REFILL_COIN_RECT.get_center().x, BTN_REFILL_COIN_RECT.position.y + 20.0), "BUY  +1", 16, Color.WHITE if can_1 else Color("7D88AA"), true, 1.5)
+	_draw_coin_icon(Vector2(BTN_REFILL_COIN_RECT.get_center().x - 24.0, BTN_REFILL_COIN_RECT.position.y + 42.0), 8.0)
+	_draw_text_centered(Vector2(BTN_REFILL_COIN_RECT.get_center().x + 10.0, BTN_REFILL_COIN_RECT.position.y + 42.0), "%d C" % REFILL_COIN_COST, 13, Color("FFE68A") if can_1 else Color("7D88AA"))
+
+	# +3 Bundle Buy Button (SAVE 15!)
+	var can_3: bool = coins >= REFILL_PACK3_COST
+	_draw_glossy_btn(BTN_REFILL_PACK3_RECT, Color("995814") if can_3 else Color("212538"), 16, 4.5, Color("FFE07D") if can_3 else Color("4A5478"), 2 if can_3 else 1)
+	_draw_text_shadow(Vector2(BTN_REFILL_PACK3_RECT.get_center().x, BTN_REFILL_PACK3_RECT.position.y + 20.0), "BUY  +3", 16, Color.WHITE if can_3 else Color("7D88AA"), true, 1.5)
+	_draw_coin_icon(Vector2(BTN_REFILL_PACK3_RECT.get_center().x - 26.0, BTN_REFILL_PACK3_RECT.position.y + 42.0), 8.0)
+	_draw_text_centered(Vector2(BTN_REFILL_PACK3_RECT.get_center().x + 12.0, BTN_REFILL_PACK3_RECT.position.y + 42.0), "%d C" % REFILL_PACK3_COST, 13, Color("FFE68A") if can_3 else Color("7D88AA"))
+	var sv_r := Rect2(BTN_REFILL_PACK3_RECT.position.x + BTN_REFILL_PACK3_RECT.size.x - 66.0, BTN_REFILL_PACK3_RECT.position.y - 10.0, 62.0, 20.0)
+	_draw_box(sv_r, Color("FF5A79"), 10, Color("FFE07D"), 1)
+	_draw_text_centered(sv_r.get_center(), "SAVE 15", 9, Color.WHITE)
+
+	# Coin balance + quick link to Store Packs
+	_draw_coin_icon(Vector2(182.0, BTN_REFILL_SHOP_RECT.get_center().y), 9.0)
+	var bal_lbl: String = "YOU HAVE %d COINS" % coins if can_1 else "COINS: %d  •  GET MORE →" % coins
+	_draw_text_centered(Vector2(VIEW_W * 0.5 + 14.0, BTN_REFILL_SHOP_RECT.get_center().y), bal_lbl, 12, Color("FFE68A") if can_1 else Color("7CF5FF"), not can_1)
+
+	# Back / Done button
+	var done_col: Color = Color("2385E6") if cur_stock > 0 else Color("2A3150")
+	_draw_glossy_btn(BTN_REFILL_CLOSE_RECT, done_col, 15, 4.0, Color("A8D6FF") if cur_stock > 0 else Color("4A5785"), 2 if cur_stock > 0 else 1)
+	_draw_text_shadow(BTN_REFILL_CLOSE_RECT.get_center() + Vector2(0, -2.0), "BACK TO GAME" if cur_stock > 0 else "NOT NOW", 15, Color.WHITE if cur_stock > 0 else Color("B8C4E8"), true, 1.5)
+
+	if shop_toast_timer > 0.01:
+		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 28.0
+		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 704, tw, 32), Color("163B31"), 16, Color("2ED8A3"), 2)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 720), shop_toast, 13, Color("7CFFCD"))
 
 func _draw_shop_overlay() -> void:
 	# Semi-transparent scrim so you immediately SEE the living board & theme transform behind the Shop!
 	draw_rect(Rect2(-layout_offset, viewport_sz), Color(0.03, 0.04, 0.08, 0.56), true)
-	_draw_box(Rect2(34, 96, 472, 784), Color(theme["card_bg"].r, theme["card_bg"].g, theme["card_bg"].b, 0.94), 28, theme["frame_border"], 2)
-	_draw_text_left(Vector2(56, 146), "SHOP & THEMES", 26, Color.WHITE)
-	_draw_coin_icon(Vector2(348, 136), 10.0)
+	_draw_box(Rect2(34, 96, 472, 784), Color(theme["card_bg"].r, theme["card_bg"].g, theme["card_bg"].b, 0.95), 28, theme["frame_border"], 2)
+	_draw_text_left(Vector2(56, 146), "SHOP", 28, Color.WHITE)
+	_draw_coin_icon(Vector2(346, 136), 11.0)
 	_draw_text_left(Vector2(366, 143), str(coins), 20, Color("FFD86B"))
 
 	_draw_box(BTN_SHOP_CLOSE_RECT, Color("2A3150"), 12, Color("485685"), 1)
 	_draw_text_centered(BTN_SHOP_CLOSE_RECT.get_center(), "X", 18, Color.WHITE)
 
-	_draw_text_left(Vector2(56, 192), "BOARD THEMES (EARN OR BUY WITH COINS)", 11, Color("8F9EC9"), false)
-	for i in range(GameData.THEMES.size()):
-		var t: Dictionary = GameData.THEMES[i]
-		var tr: Rect2 = _shop_theme_rect(i)
-		var owned: bool = unlocked_themes.has(t["id"])
-		var equipped: bool = (theme_id == t["id"])
-		var bd: Color = Color("2ED8A3") if equipped else (Color("566699") if owned else Color("333D60"))
-		_draw_box(tr, t["frame_bg"], 16, bd, 3 if equipped else 1)
-		_draw_text_left(Vector2(tr.position.x + 14, tr.position.y + 26), t["name"], 15, Color.WHITE)
-		# Color swatches
-		for ci in range(5):
-			draw_circle(Vector2(tr.position.x + 22 + ci * 20, tr.position.y + 52), 7.5, t["colors"][ci])
-		var st_lbl: String = "EQUIPPED" if equipped else ("USE" if owned else ("%d C" % int(t["price"])))
-		var st_col: Color = Color("7CFFCD") if equipped else (Color("96C8FF") if owned else Color("FFD86B"))
-		_draw_text_centered(Vector2(tr.position.x + tr.size.x - 42, tr.position.y + 52), st_lbl, 12, st_col)
+	# Clean 2-Tab Navigation Pill Bar
+	_draw_glossy_btn(BTN_SHOP_TAB_ITEMS, Color("2385E6") if shop_tab == 0 else Color("1C233B"), 13, 3.5, Color("A8D6FF") if shop_tab == 0 else Color("384570"), 2 if shop_tab == 0 else 1)
+	_draw_text_shadow(BTN_SHOP_TAB_ITEMS.get_center() + Vector2(0, -1.5), "POWER-UPS & THEMES", 12, Color.WHITE if shop_tab == 0 else Color("9AA8D2"), true, 1.5)
+	_draw_glossy_btn(BTN_SHOP_TAB_PACKS, Color("B57214") if shop_tab == 1 else Color("1C233B"), 13, 3.5, Color("FFE07D") if shop_tab == 1 else Color("384570"), 2 if shop_tab == 1 else 1)
+	_draw_text_shadow(BTN_SHOP_TAB_PACKS.get_center() + Vector2(0, -1.5), "COIN PACKS & VIP", 12, Color.WHITE if shop_tab == 1 else Color("9AA8D2"), true, 1.5)
 
-	_draw_text_left(Vector2(56, 428), "STORE PACKS (GOOGLE PLAY BILLING)", 11, Color("8F9EC9"), false)
-	for i in range(Monetization.PRODUCTS.size()):
-		var prod: Dictionary = Monetization.PRODUCTS[i]
-		var pr: Rect2 = _shop_product_rect(i)
-		var is_owned: bool = (prod["id"] == "remove_ads" and monet.remove_ads) or (prod["id"] == "starter_pack" and monet.starter_pack_owned)
-		var acc: Color = prod["accent"]
-		_draw_box(pr, Color("171D32"), 16, Color("2ED8A3") if is_owned else acc, 2)
-		_draw_text_left(Vector2(pr.position.x + 16, pr.position.y + 30), prod["title"], 17, Color.WHITE)
-		_draw_text_left(Vector2(pr.position.x + 16, pr.position.y + 54), prod["subtitle"], 11, Color("A5B4DD"), false)
-		var p_btn := Rect2(pr.position.x + pr.size.x - 98, pr.position.y + 18, 84, 40)
-		_draw_box(p_btn, Color("1B3830") if is_owned else acc, 12)
-		var disp_price: String = monet.get_display_price(prod["id"], prod["price"])
-		_draw_text_centered(p_btn.get_center(), "OWNED" if is_owned else disp_price, 14, Color("7CFFCD") if is_owned else Color("0E1824"))
+	if shop_tab == 0:
+		_draw_text_left(Vector2(56, 234), "POWER-UPS  (STOCK UP ANYTIME • TAP +1 OR +3)", 11, Color("8F9EC9"), false)
+		var p_defs: Array = [
+			{ "id": "smash", "name": "SMASH", "count": smash_count, "accent": Color("FFD86B") },
+			{ "id": "bomb", "name": "BOMB 3x3", "count": bomb_count, "accent": Color("FF9C70") },
+			{ "id": "shuffle", "name": "SHUFFLE", "count": shuffle_count, "accent": Color("7CF5FF") },
+		]
+		for i in range(3):
+			var pd: Dictionary = p_defs[i]
+			var cr: Rect2 = _shop_powerup_card_rect(i)
+			var acc: Color = pd["accent"]
+			_draw_box(cr, Color("151B2E"), 18, Color(acc.r, acc.g, acc.b, 0.65), 2)
+			_draw_powerup_icon_by_kind(pd["id"], Vector2(cr.get_center().x, cr.position.y + 42.0), 54.0)
+			_draw_text_shadow(Vector2(cr.get_center().x, cr.position.y + 84.0), pd["name"], 14, Color.WHITE, true, 1.5)
+			_draw_text_centered(Vector2(cr.get_center().x, cr.position.y + 106.0), "OWNED: %d" % int(pd["count"]), 11, acc)
 
-	_draw_box(BTN_RESTORE_RECT, Color("1D233A"), 12, Color("3A466E"), 1)
-	_draw_text_centered(BTN_RESTORE_RECT.get_center(), "RESTORE PURCHASES", 12, Color("B5C3EA"))
+			var b1: Rect2 = _shop_powerup_btn1_rect(i)
+			var can1: bool = coins >= REFILL_COIN_COST
+			_draw_glossy_btn(b1, Color("2E3B66") if can1 else Color("1F2438"), 10, 3.0, acc if can1 else Color("3A4362"), 1)
+			_draw_text_centered(b1.get_center() + Vector2(0, -1.0), "+1  •  %d C" % REFILL_COIN_COST, 12, Color.WHITE if can1 else Color("7782A6"))
+
+			var b3: Rect2 = _shop_powerup_btn3_rect(i)
+			var can3: bool = coins >= REFILL_PACK3_COST
+			_draw_glossy_btn(b3, Color("995814") if can3 else Color("1F2438"), 10, 3.5, Color("FFE07D") if can3 else Color("3A4362"), 2 if can3 else 1)
+			_draw_text_shadow(b3.get_center() + Vector2(0, -1.5), "+3  •  %d C" % REFILL_PACK3_COST, 12, Color("FFF4C2") if can3 else Color("7782A6"), true, 1.0)
+
+		_draw_text_left(Vector2(56, 488), "BOARD THEMES  (LIVE PREVIEW BEHIND SHOP)", 11, Color("8F9EC9"), false)
+		for i in range(GameData.THEMES.size()):
+			var t: Dictionary = GameData.THEMES[i]
+			var tr: Rect2 = _shop_theme_rect(i)
+			var owned: bool = unlocked_themes.has(t["id"])
+			var equipped: bool = (theme_id == t["id"])
+			var bd: Color = Color("2ED8A3") if equipped else (Color("566699") if owned else Color("333D60"))
+			_draw_box(tr, t["frame_bg"], 16, bd, 3 if equipped else 1)
+			_draw_text_left(Vector2(tr.position.x + 14, tr.position.y + 26), t["name"], 15, Color.WHITE)
+			for ci in range(5):
+				draw_circle(Vector2(tr.position.x + 22 + ci * 20, tr.position.y + 52), 7.5, t["colors"][ci])
+			var st_lbl: String = "EQUIPPED" if equipped else ("USE" if owned else ("%d C" % int(t["price"])))
+			var st_col: Color = Color("7CFFCD") if equipped else (Color("96C8FF") if owned else Color("FFD86B"))
+			_draw_text_centered(Vector2(tr.position.x + tr.size.x - 42, tr.position.y + 52), st_lbl, 12, st_col)
+
+		_draw_glossy_btn(BTN_SHOP_GOTO_PACKS, Color("7A4A12"), 15, 4.0, Color("FFD86B"), 2)
+		_draw_coin_icon(Vector2(BTN_SHOP_GOTO_PACKS.position.x + 32.0, BTN_SHOP_GOTO_PACKS.get_center().y - 2.0), 11.0)
+		_draw_text_shadow(BTN_SHOP_GOTO_PACKS.get_center() + Vector2(10.0, -2.0), "NEED MORE COINS?  →  COIN PACKS", 13, Color("FFF4C2"), true, 1.5)
+	else:
+		_draw_text_left(Vector2(56, 244), "STORE PACKS  (GOOGLE PLAY BILLING)", 11, Color("8F9EC9"), false)
+		var pack_icons: Array[String] = ["crown", "chest", "coin", "coin"]
+		for i in range(Monetization.PRODUCTS.size()):
+			var prod: Dictionary = Monetization.PRODUCTS[i]
+			var pr: Rect2 = _shop_product_rect(i)
+			var is_owned: bool = (prod["id"] == "remove_ads" and monet.remove_ads) or (prod["id"] == "starter_pack" and monet.starter_pack_owned)
+			var acc: Color = prod["accent"]
+			_draw_box(pr, Color("171D32"), 18, Color("2ED8A3") if is_owned else acc, 2)
+			_draw_ui_icon(pack_icons[mini(i, pack_icons.size() - 1)], Vector2(pr.position.x + 34.0, pr.get_center().y), 44.0)
+			_draw_text_left(Vector2(pr.position.x + 64, pr.position.y + 33), prod["title"], 17, Color.WHITE)
+			_draw_text_left(Vector2(pr.position.x + 64, pr.position.y + 57), prod["subtitle"], 11, Color("A5B4DD"), false)
+			var p_btn := Rect2(pr.position.x + pr.size.x - 98, pr.position.y + 20, 84, 42)
+			_draw_glossy_btn(p_btn, Color("1B3830") if is_owned else acc, 12, 3.5)
+			var disp_price: String = monet.get_display_price(prod["id"], prod["price"])
+			_draw_text_centered(p_btn.get_center() + Vector2(0, -1.5), "OWNED" if is_owned else disp_price, 14, Color("7CFFCD") if is_owned else Color("0E1824"))
+
+		_draw_box(BTN_RESTORE_RECT, Color("1D233A"), 12, Color("3A466E"), 1)
+		_draw_text_centered(BTN_RESTORE_RECT.get_center(), "RESTORE PURCHASES", 12, Color("B5C3EA"))
 
 	if shop_toast_timer > 0.01:
 		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 14).x + 32.0
-		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 780, tw, 34), Color("163B31"), 17, Color("2ED8A3"), 2)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 797), shop_toast, 14, Color("7CFFCD"))
+		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 792, tw, 36), Color("163B31"), 18, Color("2ED8A3"), 2)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 810), shop_toast, 14, Color("7CFFCD"))
 
 func _draw_iap_confirm_overlay() -> void:
 	_draw_modal_scrim()
