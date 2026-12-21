@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="500" viewBox="0 0 1024 500">
+  <defs>
+    <linearGradient id="featBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#14182B"/>
+      <stop offset="55%" stop-color="#1A203A"/>
+      <stop offset="100%" stop-color="#221938"/>
+    </linearGradient>
+    <radialGradient id="novaGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="35%" stop-color="#FFE070" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FF5D73" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1024" height="500" fill="url(#featBg)"/>
+  <circle cx="770" cy="250" r="240" fill="url(#novaGlow)"/>
+  <circle cx="200" cy="430" r="180" fill="#2ED8A3" fill-opacity="0.08"/>
+
+  <!-- Title Lockup (Left) -->
+  <text x="72" y="218" font-family="Arial Rounded MT Bold, Segoe UI, sans-serif" font-weight="900" font-size="84" fill="#FFFFFF" letter-spacing="2">FUSEBLOCK</text>
+  <text x="76" y="274" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="28" fill="#8EE8FF">Clear Lines  •  Fuse Colors  •  Fire Novas</text>
+  <rect x="76" y="314" width="218" height="52" rx="26" fill="#2ED8A3"/>
+  <text x="185" y="349" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="22" fill="#0E241C">NO TIMER • FREE</text>
+
+  <!-- Tilted Showcase Gem Cluster (Right) -->
+  <g transform="translate(615, 76) rotate(6 170 170)">
+    <rect x="0" y="0" width="340" height="340" rx="34" fill="#181C2E" stroke="#3D4A78" stroke-width="5"/>
+    <!-- Row 1 -->
+    <rect x="24" y="24" width="88" height="88" rx="18" fill="#B32B45"/>
+    <rect x="24" y="24" width="88" height="79" rx="18" fill="#FF5D73"/>
+    <rect x="34" y="32" width="68" height="24" rx="10" fill="#FF9AB0" fill-opacity="0.45"/>
+
+    <rect x="126" y="24" width="88" height="88" rx="18" fill="#1B60B0"/>
+    <rect x="126" y="24" width="88" height="79" rx="18" fill="#3DA5FF"/>
+    <rect x="132" y="30" width="76" height="67" rx="14" fill="none" stroke="#FFF0A8" stroke-width="3.5"/>
+    <polygon points="170,42 178,56 192,64 178,72 170,86 162,72 148,64 162,56" fill="#FFFFFF"/>
+
+    <rect x="228" y="24" width="88" height="88" rx="18" fill="#6430B8"/>
+    <rect x="228" y="24" width="88" height="79" rx="18" fill="#A76BFF"/>
+
+    <!-- Row 2 (Center Prism Star) -->
+    <rect x="24" y="126" width="88" height="88" rx="18" fill="#118762"/>
+    <rect x="24" y="126" width="88" height="79" rx="18" fill="#2ED8A3"/>
+
+    <rect x="126" y="126" width="88" height="88" rx="18" fill="#B86E08"/>
+    <rect x="126" y="126" width="88" height="79" rx="18" fill="#FFB02E"/>
+    <rect x="131" y="131" width="78" height="69" rx="14" fill="#FFFFFF" fill-opacity="0.2" stroke="#FFFFFF" stroke-width="4"/>
+    <polygon points="170,136 177,154 193,143 184,160 202,165 184,170 193,187 177,176 170,194 163,176 147,187 156,170 138,165 156,160 147,143 163,154" fill="#FFFFFF"/>
+    <circle cx="170" cy="165" r="7.5" fill="#FFB02E"/>
+
+    <rect x="228" y="126" width="88" height="88" rx="18" fill="#B32B45"/>
+    <rect x="228" y="126" width="88" height="79" rx="18" fill="#FF5D73"/>
+
+    <!-- Row 3 -->
+    <rect x="24" y="228" width="88" height="88" rx="18" fill="#1B60B0"/>
+    <rect x="24" y="228" width="88" height="79" rx="18" fill="#3DA5FF"/>
+
+    <rect x="126" y="228" width="88" height="88" rx="18" fill="#118762"/>
+    <rect x="126" y="228" width="88" height="79" rx="18" fill="#2ED8A3"/>
+    <polygon points="170,246 178,260 192,268 178,276 170,290 162,276 148,268 162,260" fill="#FFFFFF"/>
+
+    <rect x="228" y="228" width="88" height="88" rx="18" fill="#6430B8"/>
+    <rect x="228" y="228" width="88" height="79" rx="18" fill="#A76BFF"/>
+  </g>
+</svg>

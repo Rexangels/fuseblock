@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bgGrad" cx="50%" cy="42%" r="65%">
+      <stop offset="0%" stop-color="#252C4D"/>
+      <stop offset="100%" stop-color="#111424"/>
+    </radialGradient>
+    <radialGradient id="starGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#FFE48A" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFB02E" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="108" fill="url(#bgGrad)"/>
+  <circle cx="352" cy="352" r="150" fill="url(#starGlow)"/>
+
+  <!-- Top-Left Coral Gem -->
+  <rect x="74" y="74" width="166" height="166" rx="34" fill="#B32B45"/>
+  <rect x="74" y="74" width="166" height="150" rx="34" fill="#FF5D73"/>
+  <rect x="92" y="88" width="130" height="46" rx="18" fill="#FF9AB0" fill-opacity="0.48"/>
+
+  <!-- Top-Right Sky Gem (Tier 2 Diamond) -->
+  <rect x="272" y="74" width="166" height="166" rx="34" fill="#1B60B0"/>
+  <rect x="272" y="74" width="166" height="150" rx="34" fill="#3DA5FF"/>
+  <rect x="290" y="88" width="130" height="46" rx="18" fill="#94CCFF" fill-opacity="0.48"/>
+  <rect x="280" y="82" width="150" height="134" rx="28" fill="none" stroke="#FFF0A8" stroke-width="6" stroke-opacity="0.85"/>
+  <polygon points="355,108 369,136 397,150 369,164 355,192 341,164 313,150 341,136" fill="#FFFFFF"/>
+
+  <!-- Bottom-Left Mint Gem -->
+  <rect x="74" y="272" width="166" height="166" rx="34" fill="#118762"/>
+  <rect x="74" y="272" width="166" height="150" rx="34" fill="#2ED8A3"/>
+  <rect x="92" y="286" width="130" height="46" rx="18" fill="#8AF5D2" fill-opacity="0.48"/>
+
+  <!-- Bottom-Right Amber Gem (Tier 3 Prism Star) -->
+  <rect x="272" y="272" width="166" height="166" rx="34" fill="#B86E08"/>
+  <rect x="272" y="272" width="166" height="150" rx="34" fill="#FFB02E"/>
+  <rect x="290" y="286" width="130" height="46" rx="18" fill="#FFD887" fill-opacity="0.52"/>
+  <rect x="280" y="280" width="150" height="134" rx="28" fill="#FFFFFF" fill-opacity="0.18" stroke="#FFFFFF" stroke-width="7"/>
+  <polygon points="355,294 367,328 396,307 380,339 412,347 380,356 396,387 367,367 355,400 343,367 314,387 330,356 298,347 330,339 314,307 343,328" fill="#FFFFFF"/>
+  <circle cx="355" cy="347" r="14" fill="#FFB02E"/>
+
+  <!-- Subtle Fusion Energy Sparks between blocks -->
+  <line x1="244" y1="150" x2="268" y2="150" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-opacity="0.85"/>
+  <line x1="244" y1="347" x2="268" y2="347" stroke="#FFE68A" stroke-width="8" stroke-linecap="round" stroke-opacity="0.9"/>
+  <line x1="355" y1="242" x2="355" y2="268" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" stroke-opacity="0.9"/>
+</svg>

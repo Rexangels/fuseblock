@@ -1,0 +1,20 @@
+# Godot 4 cache & local editor files
+.godot/
+*.translation
+
+# NEVER commit Android signing keys or private secrets!
+keys/
+*.keystore
+*.jks
+
+# Large build artifacts & extracted Godot Gradle template (re-extractable)
+builds/
+*.apk
+*.aab
+android/build/
+
+# OS & temporary files
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

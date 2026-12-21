@@ -1,0 +1,212 @@
+class_name GameData
+extends RefCounted
+
+const GRID_SIZE: int = 8
+
+# Default palette (also backed by THEMES[0] for backward compatibility)
+const COLORS: Array[Color] = [
+	Color("FF5D73"), # 0 Coral
+	Color("FFB02E"), # 1 Amber
+	Color("2ED8A3"), # 2 Mint
+	Color("3DA5FF"), # 3 Sky
+	Color("A76BFF"), # 4 Violet
+]
+
+const COLOR_HIGHLIGHTS: Array[Color] = [
+	Color("FF9AB0"),
+	Color("FFD887"),
+	Color("8AF5D2"),
+	Color("94CCFF"),
+	Color("D0B0FF"),
+]
+
+const COLOR_SHADOWS: Array[Color] = [
+	Color("B32B45"),
+	Color("B86E08"),
+	Color("118762"),
+	Color("1B60B0"),
+	Color("6430B8"),
+]
+
+# 4 unlockable Board Themes (Midnight Jewel is free; others unlock with earned Coins or Starter Pack!)
+const THEMES: Array = [
+	{
+		"id": "midnight",
+		"name": "Midnight Jewel",
+		"price": 0,
+		"bg": Color("111526"),
+		"bg_bottom": Color("191F38"),
+		"frame_bg": Color("181C2E"),
+		"frame_border": Color("2D3554"),
+		"well_bg": Color("21263D"),
+		"card_bg": Color("1A2036"),
+		"card_border": Color("2D3554"),
+		"colors": [Color("FF5D73"), Color("FFB02E"), Color("2ED8A3"), Color("3DA5FF"), Color("A76BFF")],
+		"highlights": [Color("FF9AB0"), Color("FFD887"), Color("8AF5D2"), Color("94CCFF"), Color("D0B0FF")],
+		"shadows": [Color("B32B45"), Color("B86E08"), Color("118762"), Color("1B60B0"), Color("6430B8")],
+		"orbs": [Color(0.24, 0.36, 0.95, 0.08), Color(0.95, 0.30, 0.50, 0.06), Color(0.18, 0.85, 0.62, 0.06)],
+	},
+	{
+		"id": "sunset",
+		"name": "Sunset Arcade",
+		"price": 1000,
+		"bg": Color("1E1028"),
+		"bg_bottom": Color("381434"),
+		"frame_bg": Color("281633"),
+		"frame_border": Color("6B3670"),
+		"well_bg": Color("361F45"),
+		"card_bg": Color("2D183B"),
+		"card_border": Color("66356B"),
+		"colors": [Color("FF4566"), Color("FF9F1C"), Color("2CEAA3"), Color("38B6FF"), Color("E55CFF")],
+		"highlights": [Color("FF9AB0"), Color("FFD887"), Color("99FFE0"), Color("99DAFF"), Color("F5B3FF")],
+		"shadows": [Color("A81736"), Color("B05800"), Color("0F8A5B"), Color("1166B3"), Color("8C1AB3")],
+		"orbs": [Color(1.0, 0.42, 0.22, 0.14), Color(0.96, 0.22, 0.62, 0.11), Color(1.0, 0.72, 0.25, 0.09)],
+	},
+	{
+		"id": "sakura",
+		"name": "Sakura Cozy",
+		"price": 2500,
+		"bg": Color("261B2E"),
+		"bg_bottom": Color("3C243D"),
+		"frame_bg": Color("30213A"),
+		"frame_border": Color("7A4C73"),
+		"well_bg": Color("3D2B4A"),
+		"card_bg": Color("33233E"),
+		"card_border": Color("734A6D"),
+		"colors": [Color("FF75A0"), Color("FFC45C"), Color("55E0B5"), Color("6EB8FF"), Color("C98FFF")],
+		"highlights": [Color("FFC2D6"), Color("FFE7B3"), Color("B0F7E0"), Color("BEDFFF"), Color("E8CCFF")],
+		"shadows": [Color("B83562"), Color("BA7A18"), Color("1D916D"), Color("2D6EB8"), Color("7D42B8")],
+		"orbs": [Color(1.0, 0.58, 0.76, 0.14), Color(1.0, 0.80, 0.88, 0.10), Color(0.68, 0.50, 1.0, 0.09)],
+	},
+	{
+		"id": "cyber",
+		"name": "Cyber Neon",
+		"price": 5000,
+		"bg": Color("070B14"),
+		"bg_bottom": Color("0B1829"),
+		"frame_bg": Color("0B1222"),
+		"frame_border": Color("00D4FF"),
+		"well_bg": Color("111C33"),
+		"card_bg": Color("0D1528"),
+		"card_border": Color("00A8D6"),
+		"colors": [Color("FF1F8F"), Color("FFE600"), Color("00FF9D"), Color("00E1FF"), Color("B845FF")],
+		"highlights": [Color("FF8AC4"), Color("FFF599"), Color("8FFFCE"), Color("8FF2FF"), Color("DF9EFF")],
+		"shadows": [Color("9E0852"), Color("AD9800"), Color("00995E"), Color("0084A3"), Color("6512A8")],
+		"orbs": [Color(0.0, 0.90, 1.0, 0.14), Color(1.0, 0.12, 0.56, 0.12), Color(0.0, 1.0, 0.62, 0.10)],
+	},
+]
+
+# Balanced polyomino shapes (Array of Vector2i) with spawn weights
+const SHAPES: Array = [
+	{ "cells": [Vector2i(0, 0)], "weight": 8 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0)], "weight": 12 },
+	{ "cells": [Vector2i(0, 0), Vector2i(0, 1)], "weight": 12 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0)], "weight": 12 },
+	{ "cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2)], "weight": 12 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1)], "weight": 13 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1)], "weight": 13 },
+	{ "cells": [Vector2i(0, 1), Vector2i(1, 1), Vector2i(1, 0)], "weight": 10 },
+	{ "cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 1)], "weight": 10 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)], "weight": 14 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0)], "weight": 6 },
+	{ "cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(0, 3)], "weight": 6 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(1, 1)], "weight": 8 },
+	{ "cells": [Vector2i(0, 0), Vector2i(0, 1), Vector2i(0, 2), Vector2i(1, 2)], "weight": 7 },
+	{ "cells": [Vector2i(1, 0), Vector2i(1, 1), Vector2i(1, 2), Vector2i(0, 2)], "weight": 7 },
+	{ "cells": [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(2, 1)], "weight": 5 },
+	{ "cells": [Vector2i(1, 0), Vector2i(2, 0), Vector2i(0, 1), Vector2i(1, 1)], "weight": 5 },
+]
+
+# 7-Day Daily Login Streak Rewards (Day-7 retention loop!)
+const DAILY_REWARDS: Array = [
+	{ "day": 1, "label": "+25 COINS", "coins": 25, "smash": 0, "bomb": 0, "shuffle": 0 },
+	{ "day": 2, "label": "+1 SMASH", "coins": 10, "smash": 1, "bomb": 0, "shuffle": 0 },
+	{ "day": 3, "label": "+40 COINS", "coins": 40, "smash": 0, "bomb": 0, "shuffle": 0 },
+	{ "day": 4, "label": "+1 BOMB", "coins": 15, "smash": 0, "bomb": 1, "shuffle": 0 },
+	{ "day": 5, "label": "+60 COINS", "coins": 60, "smash": 0, "bomb": 0, "shuffle": 0 },
+	{ "day": 6, "label": "+1 SHUFFLE", "coins": 20, "smash": 0, "bomb": 0, "shuffle": 1 },
+	{ "day": 7, "label": "MEGA +150C & ALL!", "coins": 150, "smash": 1, "bomb": 1, "shuffle": 1 },
+]
+
+# Symmetrical Challenge Stage obstacle patterns (Stages 5, 10, 15...)
+const CHALLENGE_PATTERNS: Array = [
+	# Diamond Ice Ring
+	[Vector2i(3, 1), Vector2i(4, 1), Vector2i(1, 3), Vector2i(6, 3), Vector2i(1, 4), Vector2i(6, 4), Vector2i(3, 6), Vector2i(4, 6)],
+	# Four Corners Frost
+	[Vector2i(1, 1), Vector2i(6, 1), Vector2i(2, 2), Vector2i(5, 2), Vector2i(2, 5), Vector2i(5, 5), Vector2i(1, 6), Vector2i(6, 6)],
+	# Cross Fortress
+	[Vector2i(3, 2), Vector2i(4, 2), Vector2i(2, 3), Vector2i(5, 3), Vector2i(2, 4), Vector2i(5, 4), Vector2i(3, 5), Vector2i(4, 5)],
+]
+
+static func pick_seeded_shape(rng: RandomNumberGenerator) -> Array[Vector2i]:
+	var total: int = 0
+	for s in SHAPES:
+		total += s["weight"]
+	var r: int = rng.randi() % total
+	var acc: int = 0
+	for s in SHAPES:
+		acc += s["weight"]
+		if r < acc:
+			var arr: Array[Vector2i] = []
+			for c in s["cells"]:
+				arr.append(c)
+			return normalize_cells(arr)
+	return [Vector2i(0, 0)]
+
+static func get_today_key() -> String:
+	var d: Dictionary = Time.get_date_dict_from_system()
+	return "%04d-%02d-%02d" % [int(d["year"]), int(d["month"]), int(d["day"])]
+
+static func get_today_seed() -> int:
+	var d: Dictionary = Time.get_date_dict_from_system()
+	return int(d["year"]) * 10000 + int(d["month"]) * 100 + int(d["day"])
+
+static func get_today_pretty() -> String:
+	var months: Array[String] = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+	var d: Dictionary = Time.get_date_dict_from_system()
+	var m: int = clampi(int(d["month"]) - 1, 0, 11)
+	return "%s %d" % [months[m], int(d["day"])]
+
+static func get_theme(theme_id: String) -> Dictionary:
+	for t in THEMES:
+		if t["id"] == theme_id:
+			return t
+	return THEMES[0]
+
+static func normalize_cells(cells: Array) -> Array[Vector2i]:
+	var min_x: int = 999
+	var min_y: int = 999
+	for c in cells:
+		if c.x < min_x:
+			min_x = c.x
+		if c.y < min_y:
+			min_y = c.y
+	var out: Array[Vector2i] = []
+	for c in cells:
+		out.append(Vector2i(c.x - min_x, c.y - min_y))
+	return out
+
+static func get_bounds(cells: Array[Vector2i]) -> Vector2i:
+	var max_x: int = 0
+	var max_y: int = 0
+	for c in cells:
+		if c.x > max_x:
+			max_x = c.x
+		if c.y > max_y:
+			max_y = c.y
+	return Vector2i(max_x + 1, max_y + 1)
+
+static func pick_random_shape() -> Array[Vector2i]:
+	var total: int = 0
+	for s in SHAPES:
+		total += s["weight"]
+	var r: int = randi() % total
+	var acc: int = 0
+	for s in SHAPES:
+		acc += s["weight"]
+		if r < acc:
+			var arr: Array[Vector2i] = []
+			for c in s["cells"]:
+				arr.append(c)
+			return normalize_cells(arr)
+	return [Vector2i(0, 0)]
