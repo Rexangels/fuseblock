@@ -249,10 +249,26 @@ var float_texts: Array = []
 var beams: Array = []
 var vfx_bursts: Array = []
 var lightning_arcs: Array = []
+var refract_waves: Array = []
 var bg_orbs: Array = []
 var static_box_cache: Dictionary = {}
 var _dyn_sb: StyleBoxFlat
 var _cur_draw_origin: Vector2 = Vector2.ZERO
+var current_shake: Vector2 = Vector2.ZERO
+var _fever_blend: float = 0.0
+
+# GPU Shader Layers (mobile GL Compatibility 60 FPS)
+var _white_px_tex: ImageTexture
+var _soft_glow_tex: ImageTexture
+var _bg_shader_layer: Node2D
+var _bg_shader_mat: ShaderMaterial
+var _ice_shader_layer: Node2D
+var _ice_shader_mat: ShaderMaterial
+var _vfx_shader_layer: Node2D
+var _vfx_shader_mat: ShaderMaterial
+var _shockwave_shader_layer: Node2D
+var _shockwave_shader_mat: ShaderMaterial
+var _top_fx_layer: Node2D
 
 # Bundled Fredoka bold & medium fonts
 var font_bold: Font
@@ -265,6 +281,7 @@ func _ready() -> void:
 	_load_ui_icons()
 	_dyn_sb = StyleBoxFlat.new()
 	gem_art = GemArt.new()
+	_init_shader_layers()
 	sfx = SoundFX.new()
 	add_child(sfx)
 	monet = Monetization.new()
@@ -379,12 +396,99 @@ func _init_splash_motes() -> void:
 			"col": Color("FFD56B") if is_gold else Color("6EEBFF"),
 		})
 
+func _init_shader_layers() -> void:
+	# 4x4 pure white texture guarantees normalized 0..1 UVs on CanvasItem shader quads
+	var w_img := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	w_img.fill(Color.WHITE)
+	_white_px_tex = ImageTexture.create_from_image(w_img)
+
+	# 64x64 smooth radial soft glow texture for additive T3 Prism Aura & Urgent Hazard glow
+	var g_sz: int = 64
+	var g_img := Image.create(g_sz, g_sz, false, Image.FORMAT_RGBA8)
+	var half: float = float(g_sz) * 0.5
+	for gy in range(g_sz):
+		for gx in range(g_sz):
+			var d: float = Vector2(float(gx) + 0.5 - half, float(gy) + 0.5 - half).length() / half
+			var falloff: float = pow(clampf(1.0 - d, 0.0, 1.0), 2.1)
+			g_img.set_pixel(gx, gy, Color(1.0, 1.0, 1.0, falloff))
+	_soft_glow_tex = ImageTexture.create_from_image(g_img)
+
+	_bg_shader_mat = _load_shader_mat("res://shaders/living_backdrop.gdshader")
+	_ice_shader_mat = _load_shader_mat("res://shaders/ice_crystal.gdshader")
+	_vfx_shader_mat = _load_shader_mat("res://shaders/vfx_energy.gdshader")
+	_shockwave_shader_mat = _load_shader_mat("res://shaders/shockwave_refract.gdshader")
+
+	_bg_shader_layer = Node2D.new()
+	_bg_shader_layer.name = "BgShaderLayer"
+	_bg_shader_layer.z_index = -2
+	if _bg_shader_mat != null:
+		_bg_shader_layer.material = _bg_shader_mat
+	_bg_shader_layer.draw.connect(_on_draw_bg_shader)
+	add_child(_bg_shader_layer)
+
+	_ice_shader_layer = Node2D.new()
+	_ice_shader_layer.name = "IceShaderLayer"
+	_ice_shader_layer.z_index = 1
+	if _ice_shader_mat != null:
+		_ice_shader_layer.material = _ice_shader_mat
+	_ice_shader_layer.draw.connect(_on_draw_ice_shader)
+	add_child(_ice_shader_layer)
+
+	_vfx_shader_layer = Node2D.new()
+	_vfx_shader_layer.name = "VfxShaderLayer"
+	_vfx_shader_layer.z_index = 2
+	if _vfx_shader_mat != null:
+		_vfx_shader_layer.material = _vfx_shader_mat
+	_vfx_shader_layer.draw.connect(_on_draw_vfx_shader)
+	add_child(_vfx_shader_layer)
+
+	_shockwave_shader_layer = Node2D.new()
+	_shockwave_shader_layer.name = "ShockwaveShaderLayer"
+	_shockwave_shader_layer.z_index = 3
+	if _shockwave_shader_mat != null:
+		_shockwave_shader_layer.material = _shockwave_shader_mat
+	_shockwave_shader_layer.draw.connect(_on_draw_shockwave_shader)
+	add_child(_shockwave_shader_layer)
+
+	_top_fx_layer = Node2D.new()
+	_top_fx_layer.name = "TopFxLayer"
+	_top_fx_layer.z_index = 4
+	_top_fx_layer.draw.connect(_on_draw_top_fx)
+	add_child(_top_fx_layer)
+
+func _load_shader_mat(path: String) -> ShaderMaterial:
+	if not ResourceLoader.exists(path):
+		return null
+	var sh = load(path)
+	if sh is Shader:
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		return mat
+	return null
+
+func _shaders_active_for_board() -> bool:
+	return state == State.PLAYING and not splash_active and (monet == null or not monet.mock_ad_active) and _ice_shader_mat != null
+
+func _sync_backdrop_shader_theme() -> void:
+	if _bg_shader_mat == null or theme.is_empty():
+		return
+	var top_c: Color = theme["bg"]
+	var bot_c: Color = theme.get("bg_bottom", top_c.lightened(0.08))
+	var orbs: Array = theme.get("orbs", [])
+	var oa: Color = orbs[0] if orbs.size() > 0 else Color(0.45, 0.36, 0.95, 0.22)
+	var ob: Color = orbs[1] if orbs.size() > 1 else Color(0.16, 0.72, 0.88, 0.18)
+	_bg_shader_mat.set_shader_parameter("u_top_col", top_c)
+	_bg_shader_mat.set_shader_parameter("u_bot_col", bot_c)
+	_bg_shader_mat.set_shader_parameter("u_orb_a", oa)
+	_bg_shader_mat.set_shader_parameter("u_orb_b", ob)
+
 func _apply_theme(id: String) -> void:
 	theme_id = id
 	theme = GameData.get_theme(id)
 	static_box_cache.clear()
 	if gem_art != null:
 		gem_art.bake_for_theme(theme, colorblind_mode)
+	_sync_backdrop_shader_theme()
 	RenderingServer.set_default_clear_color(theme["bg"])
 	for i in range(mini(bg_orbs.size(), theme["orbs"].size())):
 		bg_orbs[i]["col"] = theme["orbs"][i]
@@ -912,6 +1016,7 @@ func _start_new_game() -> void:
 	beams.clear()
 	vfx_bursts.clear()
 	lightning_arcs.clear()
+	refract_waves.clear()
 	goal_orbs.clear()
 	goal_pulse = 0.0
 	shake_mag = 0.0
@@ -1021,6 +1126,7 @@ func _start_daily_challenge(force_fresh: bool = false) -> void:
 	beams.clear()
 	vfx_bursts.clear()
 	lightning_arcs.clear()
+	refract_waves.clear()
 	goal_orbs.clear()
 	goal_pulse = 0.0
 	shake_mag = 0.0
@@ -1866,6 +1972,8 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 					"dur": 0.19,
 				})
 			_spawn_shockwave(anc_pos, f_col, 78.0 + f["new_tier"] * 18.0, 0.36)
+			if int(f["new_tier"]) >= 2:
+				_spawn_refract_wave(anc_pos, 96.0 + float(f["new_tier"]) * 24.0, 0.34, 0.44, 0.55)
 			_spawn_burst(anc_pos, f_col, 14 + f["new_tier"] * 4)
 			_trigger_board_ripple(anc_pos, 6.5 + float(f["new_tier"]) * 2.0)
 			var is_bounty: bool = _is_bounty_unlocked() and (int(f["color"]) == bounty_color)
@@ -2623,13 +2731,24 @@ func _spawn_lightning_arc(from_pos: Vector2, to_pos: Vector2, col: Color, dur: f
 		"seed": randi(),
 	})
 
+func _spawn_refract_wave(pos: Vector2, max_r: float, dur: float, strength: float = 0.75, chroma: float = 0.5) -> void:
+	refract_waves.append({
+		"pos": pos,
+		"max_r": max_r,
+		"t": 0.0,
+		"dur": dur,
+		"strength": strength,
+		"chroma": chroma,
+	})
+
 func _spawn_bomb_blast(center: Vector2, is_zap: bool = false) -> void:
-	# Multi-layered studio Bomb / T2 3x3 blast: fiery Nano Banana shockwave + hot flash + double rings + ember sparks!
+	# Multi-layered studio Bomb / T2 3x3 blast: fiery Nano Banana shockwave + hot flash + refractive lens + ember sparks!
 	var main_tint: Color = Color(1.0, 1.0, 0.80, 1.0) if is_zap else Color(1.0, 0.96, 0.88, 1.0)
 	_spawn_vfx_burst(center, "fx_bomb_blast", 232.0, 0.48, main_tint, 1.55, 0.0, 0.24, 1.28)
 	_spawn_vfx_burst(center, "fx_bomb_blast", 136.0, 0.20, Color(1.0, 1.0, 0.92, 0.95), -3.2, 0.0, 0.35, 1.05)
 	_spawn_shockwave(center, Color("FF8C3B") if not is_zap else Color("FFE070"), 165.0, 0.44)
 	_spawn_shockwave(center, Color("FFF2A6"), 112.0, 0.28)
+	_spawn_refract_wave(center, 158.0 if is_zap else 188.0, 0.38 if is_zap else 0.44, 0.66 if is_zap else 0.82, 0.38)
 	_trigger_board_ripple(center, 11.5)
 	for i in range(22):
 		var ang: float = randf() * TAU
@@ -2655,6 +2774,7 @@ func _spawn_nova_burst(origin_pos: Vector2, target_positions: Array, col_idx: in
 	_spawn_shockwave(origin_pos, Color.WHITE, 310.0, 0.56)
 	_spawn_shockwave(origin_pos, bright_col, 245.0, 0.46)
 	_spawn_shockwave(origin_pos, Color("A8F5FF"), 172.0, 0.34)
+	_spawn_refract_wave(origin_pos, 265.0, 0.60, 0.92, 0.90)
 	_trigger_board_ripple(origin_pos, 14.0)
 
 	var arc_limit: int = mini(target_positions.size(), 16)
@@ -3289,6 +3409,51 @@ func _process(delta: float) -> void:
 			lightning_arcs.remove_at(i_la)
 		i_la -= 1
 
+	var i_rw: int = refract_waves.size() - 1
+	while i_rw >= 0:
+		var rw: Dictionary = refract_waves[i_rw]
+		rw["t"] += delta
+		if rw["t"] >= rw["dur"]:
+			refract_waves.remove_at(i_rw)
+		i_rw -= 1
+
+	# Compute one shared shake vector per frame so base gems & shader layers stay 100% locked together!
+	if shake_mag > 0.2:
+		current_shake = Vector2(randf_range(-shake_mag, shake_mag), randf_range(-shake_mag, shake_mag))
+	else:
+		current_shake = Vector2.ZERO
+
+	_fever_blend = lerpf(_fever_blend, 1.0 if (fever_active and state == State.PLAYING) else 0.0, minf(1.0, delta * 3.5))
+	if _bg_shader_mat != null:
+		_bg_shader_mat.set_shader_parameter("u_time", time_elapsed)
+		_bg_shader_mat.set_shader_parameter("u_fever", _fever_blend)
+	if _ice_shader_mat != null:
+		_ice_shader_mat.set_shader_parameter("u_time", time_elapsed)
+	if _vfx_shader_mat != null:
+		_vfx_shader_mat.set_shader_parameter("u_time", time_elapsed)
+
+	var board_fx_on: bool = _shaders_active_for_board()
+	if _bg_shader_layer != null:
+		_bg_shader_layer.visible = _bg_shader_mat != null
+		if _bg_shader_layer.visible:
+			_bg_shader_layer.queue_redraw()
+	if _ice_shader_layer != null:
+		_ice_shader_layer.visible = board_fx_on
+		if board_fx_on:
+			_ice_shader_layer.queue_redraw()
+	if _vfx_shader_layer != null:
+		_vfx_shader_layer.visible = board_fx_on
+		if board_fx_on:
+			_vfx_shader_layer.queue_redraw()
+	if _shockwave_shader_layer != null:
+		_shockwave_shader_layer.visible = board_fx_on and not refract_waves.is_empty() and _shockwave_shader_mat != null
+		if _shockwave_shader_layer.visible:
+			_shockwave_shader_layer.queue_redraw()
+	if _top_fx_layer != null:
+		_top_fx_layer.visible = board_fx_on
+		if board_fx_on:
+			_top_fx_layer.queue_redraw()
+
 	var i_s: int = shockwaves.size() - 1
 	while i_s >= 0:
 		var sw: Dictionary = shockwaves[i_s]
@@ -3571,8 +3736,8 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 	if flash > 0.01:
 		_draw_dyn_box(r, Color(1, 1, 1, clampf(flash * alpha, 0.0, 0.85)), rad)
 
-	# Realistic Frosted Ice Crystal Overlay + Twinkling Frost Sparkles!
-	if ice and alpha > 0.8:
+	# Realistic Frosted Ice Crystal Overlay (handled by GPU Voronoi Ice Shader during active gameplay; baked fallback behind modals/How-To!)
+	if ice and alpha > 0.8 and not _shaders_active_for_board():
 		if gem_art != null and gem_art.ice_overlay_texture != null:
 			draw_texture_rect(gem_art.ice_overlay_texture, r, false)
 		var glint_t: float = fmod(time_elapsed * 1.4 + rect.position.x * 0.02 + rect.position.y * 0.015, 3.0)
@@ -3599,11 +3764,12 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 		_draw_text_centered(bc, str(hazard), 12, Color.WHITE)
 
 func _draw_living_backdrop() -> void:
-	# 1 draw-call baked gradient+glow backdrop (eliminates 11 full-screen overdraw layers on mobile!)
-	if gem_art != null and gem_art.backdrop_texture != null:
-		draw_texture_rect(gem_art.backdrop_texture, Rect2(Vector2.ZERO, viewport_sz), false)
-	else:
-		draw_rect(Rect2(Vector2.ZERO, viewport_sz), theme["bg"], true)
+	# When GPU living_backdrop.gdshader is active on _bg_shader_layer (z = -2), let it render the animated nebula/aurora!
+	if _bg_shader_mat == null:
+		if gem_art != null and gem_art.backdrop_texture != null:
+			draw_texture_rect(gem_art.backdrop_texture, Rect2(Vector2.ZERO, viewport_sz), false)
+		else:
+			draw_rect(Rect2(Vector2.ZERO, viewport_sz), theme["bg"], true)
 
 	if theme_id == "cyber":
 		var gc := Color(0.0, 0.88, 1.0, 0.07)
@@ -3648,9 +3814,7 @@ func _draw_living_backdrop() -> void:
 func _draw() -> void:
 	_draw_living_backdrop()
 
-	var shake := Vector2.ZERO
-	if shake_mag > 0.2:
-		shake = Vector2(randf_range(-shake_mag, shake_mag), randf_range(-shake_mag, shake_mag))
+	var shake: Vector2 = current_shake
 
 	_cur_draw_origin = layout_offset
 	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
@@ -3667,12 +3831,12 @@ func _draw() -> void:
 	_draw_tray()
 	_draw_goal_orbs()
 	_draw_drag_guide()
-	_draw_dragged_piece()
-
-	if state == State.PLAYING and stage_intro_timer > 0.01:
-		_draw_stage_intro_banner()
-	elif state == State.PLAYING and tip_timer > 0.01:
-		_draw_contextual_tip_banner()
+	if not _shaders_active_for_board():
+		_draw_dragged_piece()
+		if state == State.PLAYING and stage_intro_timer > 0.01:
+			_draw_stage_intro_banner()
+		elif state == State.PLAYING and tip_timer > 0.01:
+			_draw_contextual_tip_banner()
 
 	match state:
 		State.TITLE: _draw_title_overlay()
@@ -4109,17 +4273,18 @@ func _draw_effects() -> void:
 		col.a = k * 0.8
 		draw_arc(sw["pos"], sw["r"], 0.0, TAU, 36, col, maxf(1.5, 6.0 * k))
 
-	# Studio Nano Banana Bomb Fireball & Color Nova Supernova sprite bursts!
-	for vb in vfx_bursts:
-		if vb["t"] < 0.0:
-			continue
-		var k: float = clampf(vb["t"] / vb["dur"], 0.0, 1.0)
-		var ease_out: float = 1.0 - pow(1.0 - k, 3.0)
-		var sc: float = lerpf(float(vb["s0"]), float(vb["s1"]), ease_out)
-		var a_v: float = clampf(k / 0.12, 0.0, 1.0) * (1.0 - pow(k, 2.2))
-		var tint_v: Color = vb["tint"]
-		tint_v.a = tint_v.a * a_v
-		_draw_ui_icon_rotated(str(vb["tex"]), vb["pos"], float(vb["size"]) * sc, float(vb["rot"]), tint_v)
+	# Studio Nano Banana Bomb Fireball & Color Nova Supernova sprite bursts (rendered via additive GPU shader layer during gameplay!)
+	if not _shaders_active_for_board() or _vfx_shader_mat == null:
+		for vb in vfx_bursts:
+			if vb["t"] < 0.0:
+				continue
+			var k: float = clampf(vb["t"] / vb["dur"], 0.0, 1.0)
+			var ease_out: float = 1.0 - pow(1.0 - k, 3.0)
+			var sc: float = lerpf(float(vb["s0"]), float(vb["s1"]), ease_out)
+			var a_v: float = clampf(k / 0.12, 0.0, 1.0) * (1.0 - pow(k, 2.2))
+			var tint_v: Color = vb["tint"]
+			tint_v.a = tint_v.a * a_v
+			_draw_ui_icon_rotated(str(vb["tex"]), vb["pos"], float(vb["size"]) * sc, float(vb["rot"]), tint_v)
 
 	for ft in fly_tiles:
 		var k: float = ft["t"] / ft["dur"]
@@ -4148,13 +4313,185 @@ func _draw_effects() -> void:
 		else:
 			draw_circle(p["pos"], sz, col)
 
+	if not _shaders_active_for_board():
+		for txt in float_texts:
+			var k: float = txt["t"] / txt["dur"]
+			var a: float = 1.0 - pow(k, 2.2)
+			var col: Color = txt["col"]
+			col.a = a
+			_draw_text_centered(txt["pos"] + Vector2(0, 2), txt["text"], txt["size"], Color(0, 0, 0, a * 0.65))
+			_draw_text_centered(txt["pos"], txt["text"], txt["size"], col)
+
+func _on_draw_bg_shader() -> void:
+	if _white_px_tex == null or _bg_shader_layer == null:
+		return
+	_bg_shader_layer.draw_texture_rect(_white_px_tex, Rect2(Vector2.ZERO, viewport_sz), false, Color.WHITE)
+
+func _on_draw_ice_shader() -> void:
+	if _ice_shader_layer == null or not _shaders_active_for_board():
+		return
+	var tex: Texture2D = gem_art.ice_overlay_texture if (gem_art != null and gem_art.ice_overlay_texture != null) else _white_px_tex
+	if tex == null:
+		return
+	var origin: Vector2 = layout_offset + current_shake
+	_ice_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+	for y in range(GRID_SIZE):
+		for x in range(GRID_SIZE):
+			if grid[y][x] == null:
+				continue
+			var cell: Dictionary = grid[y][x]
+			if bool(cell.get("stone", false)) or not bool(cell.get("ice", false)):
+				continue
+			var base_rect: Rect2 = _cell_rect(x, y)
+			var hazard: int = int(cell.get("hazard", 0))
+			var tremor := Vector2.ZERO
+			if hazard > 0 and hazard <= 2:
+				var amp: float = 1.1 if hazard == 1 else 0.6
+				tremor = Vector2(sin(time_elapsed * 32.0 + base_rect.position.x) * amp, cos(time_elapsed * 36.0 + base_rect.position.y) * amp)
+			var sx: float = float(cell.get("sx", 1.0))
+			var sy: float = float(cell.get("sy", 1.0))
+			var off := Vector2(float(cell.get("ox", 0.0)), float(cell.get("oy", 0.0)))
+			var c: Vector2 = base_rect.get_center() + off + tremor
+			var sz := Vector2(base_rect.size.x * sx, base_rect.size.y * sy)
+			var r := Rect2(c - sz * 0.5, sz)
+			var seed_v: float = fmod(float(x * 17 + y * 31) * 0.037, 1.0)
+			var flash_v: float = clampf(float(cell.get("flash", 0.0)), 0.0, 1.0)
+			_ice_shader_layer.draw_texture_rect(tex, r, false, Color(seed_v, flash_v, 1.0, 1.0))
+	_ice_shader_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _on_draw_vfx_shader() -> void:
+	if _vfx_shader_layer == null or not _shaders_active_for_board():
+		return
+	var origin: Vector2 = layout_offset + current_shake
+	_vfx_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+
+	# 1. Subtle GPU Additive T3 Prism Star inner aura & Urgent Hazard heat glow!
+	if _soft_glow_tex != null:
+		for y in range(GRID_SIZE):
+			for x in range(GRID_SIZE):
+				if grid[y][x] == null:
+					continue
+				var cell: Dictionary = grid[y][x]
+				if bool(cell.get("stone", false)):
+					continue
+				var tier_v: int = int(cell.get("tier", 1))
+				var haz_v: int = int(cell.get("hazard", 0))
+				if tier_v >= 3:
+					var base_r: Rect2 = _cell_rect(x, y)
+					var off := Vector2(float(cell.get("ox", 0.0)), float(cell.get("oy", 0.0)))
+					var c: Vector2 = base_r.get_center() + off
+					var pulse: float = 0.5 + 0.5 * sin(time_elapsed * 5.8 + float(x + y))
+					var g_sz: float = CELL_SIZE * (0.86 + 0.08 * pulse)
+					var tc: Color = _theme_color(int(cell["color"])).lightened(0.45)
+					tc.a = 0.24 + 0.14 * pulse
+					_vfx_shader_layer.draw_texture_rect(_soft_glow_tex, Rect2(c - Vector2(g_sz, g_sz) * 0.5, Vector2(g_sz, g_sz)), false, tc)
+				if haz_v > 0 and haz_v <= 2:
+					var base_r2: Rect2 = _cell_rect(x, y)
+					var off2 := Vector2(float(cell.get("ox", 0.0)), float(cell.get("oy", 0.0)))
+					var c2: Vector2 = base_r2.get_center() + off2
+					var hp: float = 0.5 + 0.5 * sin(time_elapsed * 12.0)
+					var g_sz2: float = CELL_SIZE * (0.94 + 0.12 * hp)
+					_vfx_shader_layer.draw_texture_rect(_soft_glow_tex, Rect2(c2 - Vector2(g_sz2, g_sz2) * 0.5, Vector2(g_sz2, g_sz2)), false, Color(1.0, 0.28, 0.22, 0.22 + 0.24 * hp))
+
+	# 2. Additive GPU Bomb Fireball & Color Nova Supernova bursts (with heat turbulence + prism edge dispersion!)
+	for vb in vfx_bursts:
+		if vb["t"] < 0.0:
+			continue
+		var tex_nm: String = str(vb["tex"])
+		if not ui_icons.has(tex_nm) or ui_icons[tex_nm] == null:
+			continue
+		var tex_v: Texture2D = ui_icons[tex_nm]
+		var k: float = clampf(vb["t"] / vb["dur"], 0.0, 1.0)
+		var ease_out: float = 1.0 - pow(1.0 - k, 3.0)
+		var sc: float = lerpf(float(vb["s0"]), float(vb["s1"]), ease_out)
+		var a_v: float = clampf(k / 0.12, 0.0, 1.0) * (1.0 - pow(k, 2.2))
+		var tint_v: Color = vb["tint"]
+		tint_v.a = tint_v.a * a_v
+		var draw_sz: float = float(vb["size"]) * sc
+		_vfx_shader_layer.draw_set_transform(origin + vb["pos"], float(vb["rot"]), Vector2.ONE)
+		_vfx_shader_layer.draw_texture_rect(tex_v, Rect2(-Vector2(draw_sz, draw_sz) * 0.5, Vector2(draw_sz, draw_sz)), false, tint_v)
+
+	_vfx_shader_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _on_draw_shockwave_shader() -> void:
+	if _shockwave_shader_layer == null or _white_px_tex == null or not _shaders_active_for_board() or refract_waves.is_empty():
+		return
+	var origin: Vector2 = layout_offset + current_shake
+	_shockwave_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+	for rw in refract_waves:
+		var k: float = clampf(rw["t"] / rw["dur"], 0.0, 1.0)
+		var ease_k: float = 1.0 - pow(1.0 - k, 2.4)
+		var fade: float = 1.0 - pow(k, 1.65)
+		var quad_sz: float = float(rw["max_r"]) * 2.2
+		var qr := Rect2(rw["pos"] - Vector2(quad_sz, quad_sz) * 0.5, Vector2(quad_sz, quad_sz))
+		_shockwave_shader_layer.draw_texture_rect(_white_px_tex, qr, false, Color(ease_k, float(rw["strength"]), float(rw["chroma"]), fade))
+	_shockwave_shader_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+func _on_draw_top_fx() -> void:
+	if _top_fx_layer == null or not _shaders_active_for_board():
+		return
+	# 1. Crisp floating combat callouts above shockwaves & fireballs!
+	_top_fx_layer.draw_set_transform(layout_offset + current_shake, 0.0, Vector2.ONE)
 	for txt in float_texts:
 		var k: float = txt["t"] / txt["dur"]
 		var a: float = 1.0 - pow(k, 2.2)
 		var col: Color = txt["col"]
 		col.a = a
-		_draw_text_centered(txt["pos"] + Vector2(0, 2), txt["text"], txt["size"], Color(0, 0, 0, a * 0.65))
-		_draw_text_centered(txt["pos"], txt["text"], txt["size"], col)
+		var f: Font = font_bold
+		var sz_f: int = int(txt["size"])
+		var s: Vector2 = f.get_string_size(txt["text"], HORIZONTAL_ALIGNMENT_CENTER, -1, sz_f)
+		var p_txt: Vector2 = txt["pos"]
+		_top_fx_layer.draw_string(f, Vector2(p_txt.x - s.x * 0.5, p_txt.y + 2.0 + s.y * 0.28), txt["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, sz_f, Color(0, 0, 0, a * 0.65))
+		_top_fx_layer.draw_string(f, Vector2(p_txt.x - s.x * 0.5, p_txt.y + s.y * 0.28), txt["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, sz_f, col)
+
+	# 2. Dragged piece cleanly above Ice tiles & VFX!
+	_top_fx_layer.draw_set_transform(layout_offset, 0.0, Vector2.ONE)
+	if dragging_slot != -1 and tray[dragging_slot] != null:
+		var piece: Dictionary = tray[dragging_slot]
+		var bounds: Vector2i = piece["bounds"]
+		var total_w: float = float(bounds.x) * CELL_SIZE + float(maxi(0, bounds.x - 1)) * CELL_GAP
+		var total_h: float = float(bounds.y) * CELL_SIZE + float(maxi(0, bounds.y - 1)) * CELL_GAP
+		var origin_p: Vector2 = drag_pos - Vector2(total_w, total_h) * 0.5
+		for c in piece["cells"]:
+			var sh_r := Rect2(origin_p.x + c.x * STEP + 5.0, origin_p.y + c.y * STEP + 11.0, CELL_SIZE, CELL_SIZE)
+			_top_fx_layer.draw_style_box(_get_static_box(Color(0.0, 0.0, 0.0, 0.34), 12), sh_r)
+		var c_idx: int = int(piece["color"])
+		var gem_tex: Texture2D = gem_art.gem_textures[c_idx] if (gem_art != null and c_idx < gem_art.gem_textures.size()) else null
+		for c in piece["cells"]:
+			var tr := Rect2(origin_p.x + c.x * STEP, origin_p.y + c.y * STEP, CELL_SIZE, CELL_SIZE)
+			var ctr: Vector2 = tr.get_center()
+			var s_v := Vector2(CELL_SIZE * 1.05, CELL_SIZE * 1.05)
+			var rr := Rect2(ctr - s_v * 0.5, s_v)
+			if gem_tex != null:
+				_top_fx_layer.draw_texture_rect(gem_tex, rr, false, Color(1.0, 1.0, 1.0, 0.96))
+			else:
+				_top_fx_layer.draw_style_box(_get_static_box(_theme_color(c_idx), 10), rr)
+
+	# 3. Stage intro & contextual tip banners cleanly on top!
+	if stage_intro_timer > 0.01:
+		var a_i: float = clampf(stage_intro_timer / 0.45, 0.0, 1.0) if stage_intro_timer < 0.45 else 1.0
+		var g_col: Color = Color("FFD86B") if (is_daily_mode or is_challenge_stage) else _stage_goal_color()
+		var card := Rect2(74, 366, 392, 134)
+		_top_fx_layer.draw_style_box(_set_dyn_box(Color(0.08, 0.10, 0.18, 0.94 * a_i), 24, Color(g_col.r, g_col.g, g_col.b, a_i), 3), card)
+		var header: String = ("DAILY: %s • %s" % [daily_goal_title, GameData.get_today_pretty()]) if is_daily_mode else ("CHALLENGE STAGE %d • 2x COINS!" % stage if is_challenge_stage else ("STAGE %d • STAR CHEST!" % stage if stage % 3 == 0 else "STAGE %d GOAL" % stage))
+		var s1: Vector2 = font_bold.get_string_size(header, HORIZONTAL_ALIGNMENT_CENTER, -1, 14)
+		_top_fx_layer.draw_string(font_bold, Vector2(VIEW_W * 0.5 - s1.x * 0.5, card.position.y + 28.0 + s1.y * 0.28), header, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(g_col.r, g_col.g, g_col.b, a_i))
+		var verb: String = _stage_goal_banner_verb()
+		var s2: Vector2 = font_bold.get_string_size(verb, HORIZONTAL_ALIGNMENT_CENTER, -1, 26)
+		_top_fx_layer.draw_string(font_bold, Vector2(VIEW_W * 0.5 - s2.x * 0.5, card.position.y + 66.0 + s2.y * 0.28), verb, HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1, a_i))
+		var hint: String = _stage_goal_hint()
+		var s3: Vector2 = font_med.get_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+		_top_fx_layer.draw_string(font_med, Vector2(VIEW_W * 0.5 - s3.x * 0.5, card.position.y + 102.0 + s3.y * 0.28), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.82, 0.96, a_i))
+	elif tip_timer > 0.01:
+		var a_t: float = clampf(tip_timer / 0.55, 0.0, 1.0) if tip_timer < 0.55 else 1.0
+		var slide: float = (1.0 - minf(1.0, (4.6 - tip_timer) * 4.5)) * -14.0
+		var tw: float = minf(488.0, font_bold.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 12).x + 36.0)
+		var r_tip := Rect2(VIEW_W * 0.5 - tw * 0.5, 194.0 + slide, tw, 36.0)
+		_top_fx_layer.draw_style_box(_set_dyn_box(Color(0.07, 0.10, 0.20, 0.94 * a_t), 18, Color(1.0, 0.85, 0.42, a_t), 2), r_tip)
+		var st: Vector2 = font_bold.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
+		_top_fx_layer.draw_string(font_bold, Vector2(r_tip.get_center().x - st.x * 0.5, r_tip.get_center().y + st.y * 0.28), tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.95, 0.78, a_t))
+
+	_top_fx_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_drag_guide() -> void:
 	if state != State.PLAYING or not first_move_guide or dragging_slot != -1 or tray[guide_slot] == null:

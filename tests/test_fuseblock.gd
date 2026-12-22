@@ -563,6 +563,26 @@ func _run_tests(main: Node) -> void:
 	assert_eq(main.vfx_bursts.size(), 0, "All VFX burst sprites expire cleanly after animation")
 	assert_eq(main.lightning_arcs.size(), 0, "All Nova lightning arcs expire cleanly after animation")
 
+	# GPU Shaders (Ice Crystal, Additive VFX Energy, Screen-Space Shockwave, Living Backdrop)
+	assert_true(main._bg_shader_mat != null and main._bg_shader_mat.shader != null, "living_backdrop.gdshader loaded & compiled")
+	assert_true(main._ice_shader_mat != null and main._ice_shader_mat.shader != null, "ice_crystal.gdshader loaded & compiled")
+	assert_true(main._vfx_shader_mat != null and main._vfx_shader_mat.shader != null, "vfx_energy.gdshader loaded & compiled")
+	assert_true(main._shockwave_shader_mat != null and main._shockwave_shader_mat.shader != null, "shockwave_refract.gdshader loaded & compiled")
+	main._start_new_game()
+	main.splash_active = false
+	main._spawn_nova_burst(Vector2(270, 400), [Vector2(120, 320)], 1)
+	assert_true(main.refract_waves.size() >= 1, "Color Nova spawns screen-space refractive shockwave lens")
+	main._process(0.05)
+	assert_eq(main._ice_shader_layer.visible, true, "Ice shader layer active during gameplay")
+	assert_eq(main._shockwave_shader_layer.visible, true, "Shockwave refraction layer active during detonation")
+	for _s2 in range(20):
+		main._process(0.05)
+	assert_eq(main.refract_waves.size(), 0, "Refractive shockwaves expire cleanly")
+	assert_eq(main._shockwave_shader_layer.visible, false, "Shockwave layer auto-hides when idle (0% idle GPU cost)")
+	main._return_to_title(true)
+	main._process(0.05)
+	assert_eq(main._ice_shader_layer.visible, false, "Board shader layers hide cleanly behind modals")
+
 	# Clean up test save file
 	if FileAccess.file_exists(main.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.SAVE_PATH))
