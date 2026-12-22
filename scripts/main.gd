@@ -46,18 +46,19 @@ const BTN_DOUBLE_COINS_RECT: Rect2 = Rect2(115, 532, 310, 52)
 const BTN_SHARE_CLEAR_RECT: Rect2 = Rect2(150, 666, 240, 38)
 const BTN_CLAIM_LOGIN_RECT: Rect2 = Rect2(115, 586, 310, 58)
 
-const BTN_REVIVE_RECT: Rect2 = Rect2(115, 540, 310, 54)
-const BTN_RETRY_RECT: Rect2 = Rect2(115, 606, 310, 52)
-const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(140, 670, 260, 42)
+const BTN_REVIVE_RECT: Rect2 = Rect2(115, 530, 310, 52)
+const BTN_RETRY_RECT: Rect2 = Rect2(115, 594, 310, 52)
+const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(140, 658, 260, 42)
 
-# Pause modal buttons (3 audio/haptics pills: SFX | MUSIC | HAPTICS)
-const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(92, 326, 112, 52)
-const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(214, 326, 112, 52)
-const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(336, 326, 112, 52)
-const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(115, 392, 310, 52)
-const BTN_RESUME_RECT: Rect2 = Rect2(115, 456, 310, 54)
-const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(115, 522, 310, 48)
-const BTN_PRIVACY_RECT: Rect2 = Rect2(165, 584, 210, 34)
+# Pause modal buttons (3 audio/haptics pills + live Colorblind Symbols toggle)
+const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(92, 294, 112, 48)
+const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(214, 294, 112, 48)
+const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(336, 294, 112, 48)
+const BTN_CB_TOGGLE_RECT: Rect2 = Rect2(92, 354, 356, 46)
+const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(115, 412, 310, 50)
+const BTN_RESUME_RECT: Rect2 = Rect2(115, 474, 310, 52)
+const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(115, 538, 310, 46)
+const BTN_PRIVACY_RECT: Rect2 = Rect2(165, 600, 210, 34)
 
 # Refill mini-modal buttons
 const BTN_REFILL_AD_RECT: Rect2 = Rect2(94, 434, 352, 52)
@@ -76,6 +77,9 @@ const BTN_IAP_CONFIRM_RECT: Rect2 = Rect2(115, 496, 310, 52)
 const BTN_IAP_CANCEL_RECT: Rect2 = Rect2(115, 560, 310, 46)
 
 const SAVE_PATH: String = "user://fuseblock_save.cfg"
+const SAVE_TMP_PATH: String = "user://fuseblock_save.tmp"
+const BACK_DEBOUNCE_MS: int = 320
+const MAX_STREAK_FREEZES: int = 2
 const FUSE_CHARGE_GOAL: int = 15
 const MAX_SMASH: int = 99
 const MAX_BOMB: int = 99
@@ -114,14 +118,27 @@ var smash_count: int = 2
 var bomb_count: int = 2
 var shuffle_count: int = 2
 
-# Daily Login Streak + Daily Challenge Mode
+# Daily Login Streak + Daily Challenge Mode + Streak Freeze Forgiveness
 var last_login_date: String = ""
 var login_streak: int = 1
 var pending_login_reward: Dictionary = {}
 var daily_completed_date: String = ""
 var daily_streak: int = 0
+var streak_freezes: int = 1
+var days_toward_freeze: int = 0
+var last_daily_freeze_used: int = 0
+var last_daily_freeze_earned: bool = false
 var is_daily_mode: bool = false
 var daily_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+# Accessibility, Session Diagnostics & Android 16 Back Debounce
+var colorblind_mode: bool = false
+var session_count: int = 0
+var has_fired_first_nova: bool = false
+var run_turns: int = 0
+var run_start_ms: int = 0
+var _last_back_ms: int = -1000
+var _drag_start_pos: Vector2 = Vector2.ZERO
 
 # Grid & Tray
 var grid: Array = []
@@ -211,6 +228,7 @@ var font_med: Font
 
 func _ready() -> void:
 	randomize()
+	get_tree().set_auto_accept_quit(false)
 	_init_fonts()
 	_load_ui_icons()
 	_dyn_sb = StyleBoxFlat.new()
@@ -224,9 +242,21 @@ func _ready() -> void:
 	monet.rewarded_completed.connect(_on_rewarded_completed)
 	monet.purchase_completed.connect(_on_purchase_completed)
 	monet.restore_completed.connect(_on_restore_completed)
+	monet.ad_impression_gated.connect(_on_ad_impression_gated)
+	monet.ad_exit_detected.connect(_on_ad_exit_detected)
+	monet.rv_funnel_event.connect(_on_rv_funnel_event)
+	monet.iap_entitlement_event.connect(_on_iap_entitlement_event)
 	_init_bg_orbs()
 	_init_ambient_particles()
 	_load_save()
+	session_count += 1
+	monet.set_session_count(session_count)
+	analytics.track("session_ready", {
+		"session_num": session_count,
+		"colorblind": 1 if colorblind_mode else 0,
+		"remove_ads": 1 if monet.remove_ads else 0,
+	})
+	_save_game(has_saved_run)
 	_apply_theme(theme_id)
 	_init_demo_board()
 	_update_layout_offset()
@@ -277,12 +307,22 @@ func _apply_theme(id: String) -> void:
 	theme = GameData.get_theme(id)
 	static_box_cache.clear()
 	if gem_art != null:
-		gem_art.bake_for_theme(theme)
+		gem_art.bake_for_theme(theme, colorblind_mode)
 	RenderingServer.set_default_clear_color(theme["bg"])
 	for i in range(mini(bg_orbs.size(), theme["orbs"].size())):
 		bg_orbs[i]["col"] = theme["orbs"][i]
 	board_flash_col = _theme_color(3)
 	board_flash_alpha = 0.45
+
+func _toggle_colorblind_mode() -> void:
+	colorblind_mode = not colorblind_mode
+	if gem_art != null:
+		gem_art.rebake_gems(theme, colorblind_mode)
+	if analytics != null:
+		analytics.track("colorblind_toggle", { "enabled": 1 if colorblind_mode else 0 })
+	_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR or has_saved_run)
+	sfx.button()
+	queue_redraw()
 
 func _init_ambient_particles() -> void:
 	ambient_particles.clear()
@@ -328,13 +368,26 @@ func _to_game_pos(screen_pos: Vector2) -> Vector2:
 	return screen_pos - layout_offset
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR)
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR or has_saved_run)
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR or has_saved_run)
+		if is_inside_tree():
+			get_tree().quit()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
-		_handle_back_action()
+		_handle_go_back_request()
+
+func _handle_go_back_request(now_ms: int = -1) -> bool:
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	# Guard GH-123454 double back emission on Android 16 (targetSdk 36)
+	if (now - _last_back_ms) < BACK_DEBOUNCE_MS:
+		return false
+	_last_back_ms = now
+	_handle_back_action()
+	return true
 
 func _handle_back_action() -> void:
-	if monet.mock_ad_active:
+	if monet != null and monet.mock_ad_active:
 		return
 	if state == State.PLAYING:
 		power_mode = PowerMode.NONE
@@ -351,6 +404,15 @@ func _handle_back_action() -> void:
 		pending_iap_product = {}
 		state = State.SHOP
 		sfx.button()
+	elif state == State.GAME_OVER or state == State.STAGE_CLEAR:
+		is_daily_mode = false
+		state = State.TITLE
+		_init_demo_board()
+		sfx.button()
+	elif state == State.TITLE:
+		_save_game(has_saved_run)
+		if is_inside_tree():
+			get_tree().quit()
 
 func _init_bg_orbs() -> void:
 	bg_orbs = [
@@ -365,6 +427,8 @@ func _load_save() -> void:
 		return
 	best_score = int(cfg.get_value("stats", "best_score", 0))
 	best_stage = int(cfg.get_value("stats", "best_stage", 1))
+	session_count = int(cfg.get_value("stats", "session_count", 0))
+	has_fired_first_nova = bool(cfg.get_value("stats", "has_fired_first_nova", false))
 	coins = int(cfg.get_value("economy", "coins", 25))
 	smash_count = int(cfg.get_value("economy", "smash_count", 2))
 	bomb_count = int(cfg.get_value("economy", "bomb_count", 2))
@@ -378,11 +442,14 @@ func _load_save() -> void:
 	login_streak = int(cfg.get_value("retention", "login_streak", 0))
 	daily_completed_date = str(cfg.get_value("retention", "daily_completed_date", ""))
 	daily_streak = int(cfg.get_value("retention", "daily_streak", 0))
+	streak_freezes = clampi(int(cfg.get_value("retention", "streak_freezes", 1)), 0, MAX_STREAK_FREEZES)
+	days_toward_freeze = clampi(int(cfg.get_value("retention", "days_toward_freeze", 0)), 0, 4)
 	monet.remove_ads = bool(cfg.get_value("monet", "remove_ads", false))
 	monet.starter_pack_owned = bool(cfg.get_value("monet", "starter_pack_owned", false))
 	sfx.muted = bool(cfg.get_value("settings", "muted", false))
 	sfx.set_music_enabled(bool(cfg.get_value("settings", "music", true)))
 	sfx.haptics_enabled = bool(cfg.get_value("settings", "haptics", true))
+	colorblind_mode = bool(cfg.get_value("settings", "colorblind_mode", false))
 	var st_tips = cfg.get_value("tips", "seen", {})
 	seen_tips = st_tips if st_tips is Dictionary else {}
 	has_saved_run = bool(cfg.get_value("run", "active", false))
@@ -444,8 +511,24 @@ func _serialize_tray() -> Array:
 
 func _save_game(save_active_run: bool = false) -> void:
 	var cfg := ConfigFile.new()
+	var can_write_live_run: bool = (
+		save_active_run
+		and not is_daily_mode
+		and state != State.TITLE
+		and state != State.DAILY_LOGIN
+		and grid.size() == GRID_SIZE
+	)
+	# If preserving an existing run from Title/Daily Login, load the existing [run] section first.
+	if save_active_run and not can_write_live_run:
+		var existing := ConfigFile.new()
+		if existing.load(SAVE_PATH) == OK and existing.has_section("run"):
+			for rk in existing.get_section_keys("run"):
+				cfg.set_value("run", rk, existing.get_value("run", rk))
+
 	cfg.set_value("stats", "best_score", best_score)
 	cfg.set_value("stats", "best_stage", best_stage)
+	cfg.set_value("stats", "session_count", session_count)
+	cfg.set_value("stats", "has_fired_first_nova", has_fired_first_nova)
 	cfg.set_value("economy", "coins", coins)
 	cfg.set_value("economy", "smash_count", smash_count)
 	cfg.set_value("economy", "bomb_count", bomb_count)
@@ -456,14 +539,17 @@ func _save_game(save_active_run: bool = false) -> void:
 	cfg.set_value("retention", "login_streak", login_streak)
 	cfg.set_value("retention", "daily_completed_date", daily_completed_date)
 	cfg.set_value("retention", "daily_streak", daily_streak)
+	cfg.set_value("retention", "streak_freezes", streak_freezes)
+	cfg.set_value("retention", "days_toward_freeze", days_toward_freeze)
 	cfg.set_value("monet", "remove_ads", monet.remove_ads)
 	cfg.set_value("monet", "starter_pack_owned", monet.starter_pack_owned)
 	cfg.set_value("settings", "muted", sfx.muted)
 	cfg.set_value("settings", "music", sfx.music_enabled)
 	cfg.set_value("settings", "haptics", sfx.haptics_enabled)
+	cfg.set_value("settings", "colorblind_mode", colorblind_mode)
 	cfg.set_value("tips", "seen", seen_tips)
 
-	if save_active_run and not is_daily_mode and grid.size() == GRID_SIZE:
+	if can_write_live_run:
 		has_saved_run = true
 		saved_run_stage = stage
 		cfg.set_value("run", "active", true)
@@ -487,11 +573,22 @@ func _save_game(save_active_run: bool = false) -> void:
 		cfg.set_value("run", "fuse_charge", fuse_charge)
 		cfg.set_value("run", "revived_this_run", revived_this_run)
 		cfg.set_value("run", "quiet_streak", quiet_streak)
-	elif not is_daily_mode:
+		cfg.set_value("run", "turns", run_turns)
+	elif not save_active_run and not is_daily_mode:
 		has_saved_run = false
 		cfg.set_value("run", "active", false)
 
-	cfg.save(SAVE_PATH)
+	# Atomic write via temp file + rename to protect board state against OS background kills.
+	var tmp_err: int = cfg.save(SAVE_TMP_PATH)
+	if tmp_err == OK:
+		var ren_err: int = DirAccess.rename_absolute(
+			ProjectSettings.globalize_path(SAVE_TMP_PATH),
+			ProjectSettings.globalize_path(SAVE_PATH)
+		)
+		if ren_err != OK:
+			cfg.save(SAVE_PATH)
+	else:
+		cfg.save(SAVE_PATH)
 
 func _resume_saved_run() -> bool:
 	var cfg := ConfigFile.new()
@@ -553,6 +650,8 @@ func _resume_saved_run() -> bool:
 	fuse_charge = int(cfg.get_value("run", "fuse_charge", 0))
 	revived_this_run = bool(cfg.get_value("run", "revived_this_run", false))
 	quiet_streak = int(cfg.get_value("run", "quiet_streak", 0))
+	run_turns = int(cfg.get_value("run", "turns", 0))
+	run_start_ms = Time.get_ticks_msec()
 	is_daily_mode = false
 
 	first_move_guide = false
@@ -622,6 +721,8 @@ func _start_new_game() -> void:
 	is_challenge_stage = false
 	last_stage_chest = false
 	quiet_streak = 0
+	run_turns = 0
+	run_start_ms = Time.get_ticks_msec()
 	_setup_stage(1, false)
 	display_goal_prog = 0.0
 	dragging_slot = -1
@@ -698,6 +799,8 @@ func _start_daily_challenge() -> void:
 	stage_goal_prog = 0
 	display_goal_prog = 0.0
 	quiet_streak = 0
+	run_turns = 0
+	run_start_ms = Time.get_ticks_msec()
 	dragging_slot = -1
 	drag_valid = false
 	preview = {}
@@ -978,20 +1081,41 @@ func _complete_stage() -> void:
 	stage_clear_num = stage
 	if is_daily_mode:
 		var today: String = GameData.get_today_key()
-		if daily_completed_date != today:
-			daily_completed_date = today
-			daily_streak += 1
+		var sr: Dictionary = GameData.evaluate_daily_streak_completion(
+			daily_completed_date, today, daily_streak, streak_freezes, days_toward_freeze, MAX_STREAK_FREEZES
+		)
+		var sr_status: String = str(sr["status"])
+		daily_completed_date = today
+		daily_streak = int(sr["daily_streak"])
+		streak_freezes = int(sr["streak_freezes"])
+		days_toward_freeze = int(sr["days_toward_freeze"])
+		last_daily_freeze_used = int(sr["freezes_consumed"])
+		last_daily_freeze_earned = bool(sr["freeze_earned"])
+
 		last_stage_bonus = 500
 		last_stage_coins = 45
 		last_stage_coins_doubled = false
 		last_stage_chest = true
 		last_stage_stones = 0
-		last_stage_reward_text = "DAILY STREAK: %d  •  +1 SMASH" % daily_streak
+		if last_daily_freeze_earned:
+			last_stage_reward_text = "STREAK %d  •  +1 FREEZE & SMASH!" % daily_streak
+		elif last_daily_freeze_used > 0:
+			last_stage_reward_text = "FREEZE SAVED STREAK (%d)  •  +1 SMASH" % daily_streak
+		else:
+			last_stage_reward_text = "DAILY STREAK: %d  •  +1 SMASH" % daily_streak
 		smash_count = mini(MAX_SMASH, smash_count + 1)
 		score += last_stage_bonus
 		coins += last_stage_coins
 		if analytics != null:
 			analytics.track("daily_complete", { "streak": daily_streak, "score": score })
+			analytics.track("daily_streak", {
+				"action": sr_status,
+				"streak_days": daily_streak,
+				"freezes": streak_freezes,
+				"freeze_earned": 1 if last_daily_freeze_earned else 0,
+			})
+		if monet != null:
+			monet.track_rv_offer("double_stage_coins")
 		sfx.chest_open()
 		board_flash_col = Color("FFD86B")
 		board_flash_alpha = 0.85
@@ -1062,6 +1186,8 @@ func _complete_stage() -> void:
 	power_mode = PowerMode.NONE
 	_setup_stage(stage + 1, false)
 	state = State.STAGE_CLEAR
+	if monet != null:
+		monet.track_rv_offer("double_stage_coins")
 	if state == State.PLAYING:
 		_ensure_stage_targets_exist()
 		_update_tray_fit()
@@ -1451,6 +1577,7 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 
 	tray[slot] = null
 	first_move_guide = false
+	run_turns += 1
 	sfx.drop()
 
 	var res: Dictionary = _evaluate_move(placed_cells, color, true)
@@ -1525,6 +1652,7 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 				_rotate_bounty_color()
 
 			if f["overload"]:
+				_record_first_nova_if_needed()
 				sfx.fuse(4)
 				board_flash_col = Color.WHITE
 				board_flash_alpha = 0.80
@@ -1586,6 +1714,7 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 
 		if nova_sources.size() > 0:
 			total_novas += nova_sources.size()
+			_record_first_nova_if_needed()
 			sfx.nova()
 			board_flash_col = Color.WHITE
 			board_flash_alpha = 0.72
@@ -1819,6 +1948,8 @@ func _open_refill_modal(kind: String) -> void:
 	refill_target = kind
 	return_state = state
 	state = State.REFILL
+	if monet != null:
+		monet.track_rv_offer("refill_" + kind)
 	sfx.button()
 
 func _perform_revive() -> void:
@@ -1837,6 +1968,80 @@ func _perform_revive() -> void:
 	_spawn_shockwave(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5), Color("2ED8A3"), 260.0, 0.52)
 	_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.45), "REVIVED! +1 SHUFFLE", Color("7CFFCD"), 26)
 	_save_game(true)
+
+func _on_ad_impression_gated(action: String, session_sec: int, run_num: int) -> void:
+	if analytics != null:
+		analytics.track("ad_impression_gated", {
+			"action": action,
+			"session_sec": session_sec,
+			"run_num": run_num,
+		})
+
+func _on_ad_exit_detected(ad_type: String, placement: String, elapsed_ms: int) -> void:
+	if analytics != null:
+		analytics.track("ad_exit_signal", {
+			"ad_type": ad_type,
+			"placement": placement,
+			"elapsed_ms": elapsed_ms,
+		})
+
+func _on_rv_funnel_event(stage_name: String, placement: String) -> void:
+	if analytics != null:
+		analytics.track("rv_funnel", {
+			"stage": stage_name,
+			"placement": placement,
+		})
+
+func _on_iap_entitlement_event(sku: String, state_str: String, ads_suppressed: int) -> void:
+	if analytics != null:
+		analytics.track("iap_entitlement", {
+			"sku": sku,
+			"state": state_str,
+			"ads_suppressed": ads_suppressed,
+		})
+
+func _record_first_nova_if_needed() -> void:
+	if has_fired_first_nova:
+		return
+	has_fired_first_nova = true
+	if analytics != null:
+		var elapsed_sec: float = maxf(0.0, float(Time.get_ticks_msec() - run_start_ms) / 1000.0)
+		analytics.track("first_nova_fired", {
+			"elapsed_sec": snappedf(elapsed_sec, 0.01),
+			"moves_taken": run_turns,
+			"mode": "daily" if is_daily_mode else "classic",
+		})
+
+func _compute_board_metrics() -> Dictionary:
+	if grid.size() != GRID_SIZE:
+		return { "fill_pct": 0, "max_zone": 64 }
+	var filled: int = 0
+	var visited: Dictionary = {}
+	var max_zone: int = 0
+	var dirs: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+	for y in range(GRID_SIZE):
+		for x in range(GRID_SIZE):
+			if grid[y][x] != null:
+				filled += 1
+				continue
+			var start := Vector2i(x, y)
+			if visited.has(start):
+				continue
+			var q: Array[Vector2i] = [start]
+			visited[start] = true
+			var zone_sz: int = 0
+			while q.size() > 0:
+				var cur: Vector2i = q.pop_back()
+				zone_sz += 1
+				for d in dirs:
+					var nxt: Vector2i = cur + d
+					if _in_bounds(nxt.x, nxt.y) and grid[nxt.y][nxt.x] == null and not visited.has(nxt):
+						visited[nxt] = true
+						q.append(nxt)
+			if zone_sz > max_zone:
+				max_zone = zone_sz
+	var fill_pct: int = int(round(float(filled) * 100.0 / float(GRID_SIZE * GRID_SIZE)))
+	return { "fill_pct": fill_pct, "max_zone": max_zone }
 
 func _on_rewarded_completed(placement: String) -> void:
 	if analytics != null:
@@ -1984,8 +2189,21 @@ func _check_game_over() -> void:
 	state = State.GAME_OVER
 	dragging_slot = -1
 	power_mode = PowerMode.NONE
+	var metrics: Dictionary = _compute_board_metrics()
 	if analytics != null:
-		analytics.track("game_over", { "stage": stage, "score": score, "daily": is_daily_mode })
+		analytics.track("game_over", { "stage": stage, "score": score, "daily": 1 if is_daily_mode else 0 })
+		analytics.track("run_end", {
+			"mode": "daily" if is_daily_mode else "classic",
+			"stage": stage,
+			"score": score,
+			"turns": run_turns,
+			"novas": total_novas,
+			"fill_pct": int(metrics["fill_pct"]),
+			"max_zone": int(metrics["max_zone"]),
+			"revive_offered": 1 if not revived_this_run else 0,
+		})
+	if not revived_this_run and monet != null:
+		monet.track_rv_offer("revive")
 	sfx.game_over()
 	_save_game(false)
 	monet.maybe_show_interstitial()
@@ -2120,6 +2338,8 @@ func _on_press(pos: Vector2) -> void:
 			sfx.haptics_enabled = not sfx.haptics_enabled
 			_save_game(true)
 			sfx.button()
+		elif BTN_CB_TOGGLE_RECT.has_point(pos):
+			_toggle_colorblind_mode()
 		elif BTN_PAUSE_SHOP_RECT.has_point(pos):
 			return_state = State.PAUSED
 			state = State.SHOP
@@ -2215,6 +2435,7 @@ func _on_press(pos: Vector2) -> void:
 	for i in range(3):
 		if tray[i] != null and _slot_rect(i).has_point(pos):
 			dragging_slot = i
+			_drag_start_pos = pos
 			snap_back = {}
 			stage_intro_timer = 0.0
 			_update_drag(pos)
@@ -2342,8 +2563,17 @@ func _on_release(pos: Vector2) -> void:
 			"t": 0.0,
 			"dur": 0.16,
 		}
-		if BOARD_FRAME_RECT.has_point(drag_pos):
+		var dropped_over_board: bool = BOARD_FRAME_RECT.has_point(drag_pos)
+		if dropped_over_board:
 			sfx.invalid()
+		if analytics != null and (dropped_over_board or pos.distance_to(_drag_start_pos) >= 28.0):
+			var piece_sz: int = tray[slot]["cells"].size() if tray[slot] != null else 0
+			var metrics: Dictionary = _compute_board_metrics()
+			analytics.track("piece_drag_cancel", {
+				"piece_size": piece_sz,
+				"board_fill_pct": int(metrics["fill_pct"]),
+				"is_ftue": 1 if first_move_guide else 0,
+			})
 	drag_valid = false
 	preview = {}
 
@@ -2683,6 +2913,34 @@ func _draw_stone_tile(rect: Rect2, flash: float = 0.0, sx: float = 1.0, sy: floa
 	if flash > 0.01:
 		_draw_dyn_box(r, Color(1, 1, 1, clampf(flash, 0.0, 0.7)), 10)
 
+func _draw_cb_symbol(center: Vector2, r: float, color_idx: int, col: Color) -> void:
+	match color_idx % 5:
+		0:
+			var pts := PackedVector2Array([
+				center + Vector2(0.0, -r),
+				center + Vector2(r, 0.0),
+				center + Vector2(0.0, r),
+				center + Vector2(-r, 0.0),
+			])
+			draw_colored_polygon(pts, col)
+		1:
+			_draw_star(center, r * 1.08, r * 0.42, 4, 0.0, col)
+		2:
+			var hex := PackedVector2Array()
+			for i in range(6):
+				var a: float = float(i) * TAU / 6.0
+				hex.append(center + Vector2(cos(a), sin(a)) * r)
+			draw_colored_polygon(hex, col)
+		3:
+			var tri := PackedVector2Array([
+				center + Vector2(0.0, -r),
+				center + Vector2(r * 0.92, r * 0.78),
+				center + Vector2(-r * 0.92, r * 0.78),
+			])
+			draw_colored_polygon(tri, col)
+		_:
+			draw_arc(center, r * 0.74, 0.0, TAU, 16, col, maxf(1.8, r * 0.36))
+
 func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flash: float = 0.0, sx: float = 1.0, sy: float = 1.0, hazard: int = 0, hazard_max: int = 8, ice: bool = false, offset: Vector2 = Vector2.ZERO) -> void:
 	# Subtle nervous vibration when a countdown hazard is at <= 2 (gentle 1px tremor, no wide shaking!)
 	var tremor := Vector2.ZERO
@@ -2716,6 +2974,12 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 		_draw_dyn_box(body.grow(-2.0), Color(0, 0, 0, 0), maxi(2, rad - 2), Color(1, 1, 1, alpha * (0.85 + 0.15 * pulse3)), 2)
 		_draw_star(body.get_center(), body.size.x * 0.31, body.size.x * 0.13, 8, time_elapsed * 1.15, Color(1, 1, 1, alpha))
 		draw_circle(body.get_center(), body.size.x * 0.09, Color(base.r, base.g, base.b, alpha))
+
+	# Keep color identity readable on Tier 2/3 gems when Colorblind Symbols are enabled
+	if colorblind_mode and tier >= 2 and alpha > 0.5 and body.size.x >= 28.0:
+		var badge_c := Vector2(body.position.x + 11.0, body.position.y + 11.0)
+		draw_circle(badge_c, 7.5, Color(0.06, 0.08, 0.15, alpha * 0.88))
+		_draw_cb_symbol(badge_c, 5.2, color_idx, Color(1.0, 1.0, 1.0, alpha * 0.96))
 
 	# Sweeping diagonal crystal glint on T2/T3 gems
 	if tier >= 2 and alpha > 0.8:
@@ -3303,7 +3567,7 @@ func _draw_title_overlay() -> void:
 
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 330), "FUSEBLOCK", 44, Color.WHITE)
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 362), "Clear lines  •  Fuse colors  •  Crack Ice  •  Novas", 13, Color("9DAAD4"), false)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 398), "BEST: %d   •   STAGE: %d   •   STREAK: %d" % [best_score, best_stage, daily_streak], 13, Color("FFE07D"))
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 398), "BEST: %d  •  STG: %d  •  STREAK: %d  •  FREEZE: %d" % [best_score, best_stage, daily_streak, streak_freezes], 12, Color("FFE07D"))
 
 	_draw_glossy_btn(BTN_PLAY_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
 	var play_lbl: String = ("CONTINUE  (STAGE %d)" % saved_run_stage) if has_saved_run else "PLAY"
@@ -3385,8 +3649,9 @@ func _draw_stage_clear_overlay() -> void:
 	var np := Rect2(86, 434, 368, 76)
 	_draw_box(np, Color("171D30"), 16, Color("FFD86B") if is_daily_mode else _stage_goal_color(), 2)
 	if is_daily_mode:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 458), "DAILY STREAK: %d DAY%s!" % [daily_streak, "" if daily_streak == 1 else "S"], 14, Color("FFE68A"))
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 486), "Come back tomorrow for a new puzzle!", 14, Color("C2CEEE"), false)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 458), "DAILY STREAK: %d DAY%s  •  FREEZES: %d/%d" % [daily_streak, "" if daily_streak == 1 else "S", streak_freezes, MAX_STREAK_FREEZES], 13, Color("FFE68A"))
+		var freeze_sub: String = "Streak Freeze saved your run!" if last_daily_freeze_used > 0 else ("New Streak Freeze earned!" if last_daily_freeze_earned else ("%d more daily win%s for next Freeze" % [maxi(1, 5 - days_toward_freeze), "" if (5 - days_toward_freeze) == 1 else "s"] if streak_freezes < MAX_STREAK_FREEZES else "Max Freezes ready — come back tomorrow!"))
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 486), freeze_sub, 13, Color("A8D8FF") if (last_daily_freeze_used > 0 or last_daily_freeze_earned) else Color("C2CEEE"), false)
 	else:
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 456), "NEXT: STAGE %d%s" % [stage, "  (2x CHALLENGE!)" if is_challenge_stage else ("  (STAR CHEST!)" if stage % 3 == 0 else "")], 11, Color("99B2FF"), false)
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 484), _stage_goal_banner_verb(), 19, Color.WHITE)
@@ -3412,15 +3677,15 @@ func _draw_stage_clear_overlay() -> void:
 
 func _draw_game_over_overlay() -> void:
 	_draw_modal_scrim()
-	_draw_box(Rect2(56, 216, 428, 514), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
+	_draw_box(Rect2(56, 206, 428, 514), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
 
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 270), "GAME OVER", 36, Color("FF788B"))
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 254), "GAME OVER", 36, Color("FF788B"))
 	if new_best_flag:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 304), "NEW BEST SCORE!", 15, Color("FFD86B"))
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 356), str(score), 52, Color.WHITE)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 398), "STAGE %d  •  BEST: %d  (STG %d)" % [stage, best_score, best_stage], 14, Color("96A2C9"), false)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 286), "NEW BEST SCORE!", 15, Color("FFD86B"))
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 336), str(score), 52, Color.WHITE)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 376), "STAGE %d  •  BEST: %d  (STG %d)" % [stage, best_score, best_stage], 14, Color("96A2C9"), false)
 
-	var stat_y: float = 446.0
+	var stat_y: float = 418.0
 	var stats: Array = [
 		{ "x": 124.0, "lbl": "BEST COMBO", "val": "x%d" % maxi(1, best_combo), "col": Color("7CF5FF") },
 		{ "x": 270.0, "lbl": "FUSES", "val": str(total_fuses), "col": Color("FFB02E") },
@@ -3429,6 +3694,16 @@ func _draw_game_over_overlay() -> void:
 	for st in stats:
 		_draw_text_centered(Vector2(st["x"], stat_y), st["lbl"], 11, Color("8B97BD"), false)
 		_draw_text_centered(Vector2(st["x"], stat_y + 28), st["val"], 24, st["col"])
+
+	# Concrete unfinished-goal retention nudge (best delta / stage goal / daily streak / freeze progress)
+	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
+	var nudge_txt: String = GameData.build_unfinished_goal_prompt(
+		score, best_score, new_best_flag, is_daily_mode, daily_done,
+		daily_streak, streak_freezes, days_toward_freeze, stage_goal_prog, stage_goal_target
+	)
+	var nudge_rect := Rect2(82, 480, 376, 36)
+	_draw_box(nudge_rect, Color("19233D"), 14, Color("5B79C9"), 1)
+	_draw_text_centered(nudge_rect.get_center(), nudge_txt, 12, Color("FFE68A"))
 
 	if not revived_this_run:
 		_draw_glossy_btn(BTN_REVIVE_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
@@ -3445,13 +3720,13 @@ func _draw_game_over_overlay() -> void:
 
 	if shop_toast_timer > 0.01:
 		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 28.0
-		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 744, tw, 32), Color("163B31"), 16, Color("2ED8A3"), 2)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 760), shop_toast, 13, Color("7CFFCD"))
+		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 736, tw, 32), Color("163B31"), 16, Color("2ED8A3"), 2)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 752), shop_toast, 13, Color("7CFFCD"))
 
 func _draw_pause_overlay() -> void:
 	_draw_modal_scrim()
-	_draw_box(Rect2(66, 248, 408, 392), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 290), "PAUSED", 30, Color.WHITE)
+	_draw_box(Rect2(66, 218, 408, 444), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 260), "PAUSED", 30, Color.WHITE)
 
 	_draw_box(BTN_SFX_TOGGLE_RECT, Color("24383B") if not sfx.muted else Color("3B2330"), 14, Color("2ED8A3") if not sfx.muted else Color("FF788B"), 1)
 	_draw_text_centered(BTN_SFX_TOGGLE_RECT.get_center(), "SFX: ON" if not sfx.muted else "SFX: OFF", 12, Color.WHITE)
@@ -3461,6 +3736,16 @@ func _draw_pause_overlay() -> void:
 
 	_draw_box(BTN_HAP_TOGGLE_RECT, Color("24383B") if sfx.haptics_enabled else Color("3B2330"), 14, Color("2ED8A3") if sfx.haptics_enabled else Color("FF788B"), 1)
 	_draw_text_centered(BTN_HAP_TOGGLE_RECT.get_center(), "VIBR: ON" if sfx.haptics_enabled else "VIBR: OFF", 12, Color.WHITE)
+
+	# Zero-restart Colorblind Symbols toggle with live 5-gem mini symbol preview
+	_draw_box(BTN_CB_TOGGLE_RECT, Color("1E3545") if colorblind_mode else Color("232A45"), 14, Color("70E8FF") if colorblind_mode else Color("4A5785"), 2 if colorblind_mode else 1)
+	var cb_lbl: String = "COLORBLIND SYMBOLS: ON" if colorblind_mode else "COLORBLIND SYMBOLS: OFF"
+	_draw_text_left(Vector2(BTN_CB_TOGGLE_RECT.position.x + 14.0, BTN_CB_TOGGLE_RECT.get_center().y + 5.0), cb_lbl, 12, Color("A8F7FF") if colorblind_mode else Color("D2DCFF"))
+	for ci in range(5):
+		var sc := Vector2(BTN_CB_TOGGLE_RECT.end.x - 102.0 + float(ci) * 21.0, BTN_CB_TOGGLE_RECT.get_center().y)
+		draw_circle(sc, 8.5, _theme_color(ci))
+		if colorblind_mode:
+			_draw_cb_symbol(sc, 4.8, ci, Color.WHITE)
 
 	_draw_box(BTN_PAUSE_SHOP_RECT, Color("2F2544"), 16, Color("FFB02E"), 2)
 	_draw_text_centered(BTN_PAUSE_SHOP_RECT.get_center(), "SHOP & BOARD THEMES", 16, Color("FFE68A"))

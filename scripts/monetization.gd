@@ -45,13 +45,33 @@ const PRODUCTS: Array = [
 	},
 ]
 
+# Retention-safe interstitial guardrails (shields Session-1 FTUE & limits ad shock)
+const GRACE_SESSIONS: int = 1
+const GRACE_RUNS_IN_SESSION: int = 2
+const MIN_FIRST_AD_SEC: int = 90
+const INTERSTITIAL_COOLDOWN_SEC: int = 150
+const MAX_INTERSTITIALS_PER_SESSION: int = 2
+const AD_EXIT_WINDOW_MS: int = 15000
+
 signal rewarded_completed(placement: String)
 signal purchase_completed(product_id: String)
 signal restore_completed(restored_ids: Array)
+signal ad_impression_gated(action: String, session_sec: int, run_num: int)
+signal ad_exit_detected(ad_type: String, placement: String, elapsed_ms: int)
+signal rv_funnel_event(stage: String, placement: String)
+signal iap_entitlement_event(sku: String, state: String, ads_suppressed: int)
 
 var remove_ads: bool = false
 var starter_pack_owned: bool = false
 var runs_since_interstitial: int = 0
+var session_count: int = 1
+var runs_completed_this_session: int = 0
+var interstitials_shown_this_session: int = 0
+var session_start_ms: int = 0
+var last_interstitial_ms: int = -9999999
+var last_ad_closed_ms: int = -9999999
+var last_ad_type: String = ""
+var last_ad_placement: String = ""
 var is_mock_mode: bool = true
 var billing_connected: bool = false
 var localized_prices: Dictionary = {}
@@ -68,6 +88,7 @@ var _processed_tokens: Dictionary = {}
 var _pending_consume_tokens: Dictionary = {} # token -> product_id
 
 func _ready() -> void:
+	session_start_ms = Time.get_ticks_msec()
 	# Official GodotGooglePlayBilling v3.2.0 (Google Play Billing Library 8.3.0)
 	if OS.has_feature("android") and Engine.has_singleton("GodotGooglePlayBilling"):
 		_billing = BillingClient.new()
@@ -84,6 +105,27 @@ func _ready() -> void:
 		_billing.start_connection()
 	else:
 		is_mock_mode = true
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		on_app_paused()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		# Re-verify Play Billing entitlements on resume so remove_ads never lags behind.
+		if _billing != null and billing_connected:
+			_billing.query_purchases(BillingClient.ProductType.INAPP)
+
+func set_session_count(count: int) -> void:
+	session_count = maxi(1, count)
+
+func set_entitlement_remove_ads(owned: bool, source: String = "sync") -> void:
+	remove_ads = owned
+	if owned:
+		# Immediately cancel any pending/active interstitial so paying users never see an ad leak.
+		if mock_ad_active and _pending_placement == "interstitial":
+			mock_ad_active = false
+			mock_ad_timer = 0.0
+			_pending_placement = ""
+	emit_signal("iap_entitlement_event", "remove_ads", source, 1 if remove_ads else 0)
 
 func get_display_price(product_id: String, fallback: String) -> String:
 	if localized_prices.has(product_id) and str(localized_prices[product_id]) != "":
@@ -140,7 +182,7 @@ func _handle_purchase(purchase: Dictionary, is_restore: bool) -> String:
 	if not bool(purchase.get("is_acknowledged", false)):
 		_billing.acknowledge_purchase(token)
 	var already_owned: bool = (pid == "remove_ads" and remove_ads) or (pid == "starter_pack" and starter_pack_owned)
-	_apply_entitlement(pid)
+	_apply_entitlement(pid, "restore" if is_restore else "purchase")
 	if not is_restore and not _processed_tokens.has(token) and not already_owned:
 		_processed_tokens[token] = true
 		emit_signal("purchase_completed", pid)
@@ -161,6 +203,7 @@ func _on_consume_response(response: Dictionary) -> void:
 		var pid: String = str(_pending_consume_tokens[token])
 		_pending_consume_tokens.erase(token)
 		_processed_tokens[token] = true
+		emit_signal("iap_entitlement_event", pid, "consumed", 1 if remove_ads else 0)
 		emit_signal("purchase_completed", pid)
 
 func _on_acknowledge_response(_response: Dictionary) -> void:
@@ -182,22 +225,47 @@ func _is_consumable(product_id: String) -> bool:
 			return bool(p["consumable"])
 	return false
 
-func _apply_entitlement(product_id: String) -> void:
+func _apply_entitlement(product_id: String, source: String = "purchase") -> void:
 	if product_id == "remove_ads":
-		remove_ads = true
+		set_entitlement_remove_ads(true, source)
 	elif product_id == "starter_pack":
 		starter_pack_owned = true
+		emit_signal("iap_entitlement_event", product_id, source, 1 if remove_ads else 0)
+	else:
+		emit_signal("iap_entitlement_event", product_id, source, 1 if remove_ads else 0)
 
 func _process(delta: float) -> void:
 	if mock_ad_active:
 		mock_ad_timer += delta
 		if mock_ad_timer >= mock_ad_duration:
-			mock_ad_active = false
-			mock_ad_timer = 0.0
-			var pl: String = _pending_placement
-			_pending_placement = ""
-			if pl != "" and pl != "interstitial":
-				emit_signal("rewarded_completed", pl)
+			finish_active_ad(Time.get_ticks_msec())
+
+func finish_active_ad(now_ms: int = -1) -> void:
+	if not mock_ad_active:
+		return
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	mock_ad_active = false
+	mock_ad_timer = 0.0
+	var pl: String = _pending_placement
+	_pending_placement = ""
+	last_ad_closed_ms = now
+	last_ad_type = "interstitial" if pl == "interstitial" else "rewarded"
+	last_ad_placement = pl
+	if pl != "" and pl != "interstitial":
+		emit_signal("rv_funnel_event", "complete", pl)
+		emit_signal("rewarded_completed", pl)
+
+func on_app_paused(now_ms: int = -1) -> void:
+	if last_ad_closed_ms < 0:
+		return
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	var dt: int = now - last_ad_closed_ms
+	if dt >= 0 and dt <= AD_EXIT_WINDOW_MS:
+		emit_signal("ad_exit_detected", last_ad_type, last_ad_placement, dt)
+		last_ad_closed_ms = -9999999
+
+func track_rv_offer(placement: String) -> void:
+	emit_signal("rv_funnel_event", "offer", placement)
 
 func show_rewarded(placement: String, label: String = "REWARDED AD PREVIEW") -> void:
 	if mock_ad_active:
@@ -206,19 +274,45 @@ func show_rewarded(placement: String, label: String = "REWARDED AD PREVIEW") -> 
 	mock_ad_active = true
 	mock_ad_timer = 0.0
 	mock_ad_label = label
+	emit_signal("rv_funnel_event", "start", placement)
 
-func maybe_show_interstitial() -> bool:
-	if remove_ads or mock_ad_active:
-		return false
+func can_show_interstitial(is_natural_break: bool = true, now_ms: int = -1) -> String:
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	if remove_ads:
+		return "blocked_iap"
+	if mock_ad_active:
+		return "blocked_active"
+	if not is_natural_break:
+		return "blocked_mid_play"
+	if session_count <= GRACE_SESSIONS:
+		return "blocked_grace_session"
+	if runs_completed_this_session < GRACE_RUNS_IN_SESSION:
+		return "blocked_grace_runs"
+	if (now - session_start_ms) < MIN_FIRST_AD_SEC * 1000:
+		return "blocked_first_delay"
+	if last_interstitial_ms >= 0 and (now - last_interstitial_ms) < INTERSTITIAL_COOLDOWN_SEC * 1000:
+		return "blocked_cooldown"
+	if interstitials_shown_this_session >= MAX_INTERSTITIALS_PER_SESSION:
+		return "blocked_session_cap"
+	return "allow"
+
+func maybe_show_interstitial(is_natural_break: bool = true, now_ms: int = -1) -> bool:
+	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	runs_completed_this_session += 1
 	runs_since_interstitial += 1
-	if runs_since_interstitial >= 3:
-		runs_since_interstitial = 0
-		_pending_placement = "interstitial"
-		mock_ad_active = true
-		mock_ad_timer = 0.0
-		mock_ad_label = "INTERSTITIAL AD (REMOVE IN SHOP)"
-		return true
-	return false
+	var decision: String = can_show_interstitial(is_natural_break, now)
+	var session_sec: int = maxi(0, int((now - session_start_ms) / 1000.0))
+	emit_signal("ad_impression_gated", "shown" if decision == "allow" else decision, session_sec, runs_completed_this_session)
+	if decision != "allow":
+		return false
+	runs_since_interstitial = 0
+	last_interstitial_ms = now
+	interstitials_shown_this_session += 1
+	_pending_placement = "interstitial"
+	mock_ad_active = true
+	mock_ad_timer = 0.0
+	mock_ad_label = "INTERSTITIAL AD (REMOVE IN SHOP)"
+	return true
 
 func purchase_product(product_id: String) -> void:
 	if product_id == "remove_ads" and remove_ads:
@@ -232,7 +326,7 @@ func purchase_product(product_id: String) -> void:
 		_billing.start_connection()
 		return
 	# Desktop preview build grants only after user confirms the test IAP modal
-	_apply_entitlement(product_id)
+	_apply_entitlement(product_id, "purchase")
 	emit_signal("purchase_completed", product_id)
 
 func restore_purchases() -> void:

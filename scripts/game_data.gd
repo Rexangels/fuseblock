@@ -224,6 +224,104 @@ static func get_today_pretty() -> String:
 	var m: int = clampi(int(d["month"]) - 1, 0, 11)
 	return "%s %d" % [months[m], int(d["day"])]
 
+static func date_key_delta_days(prev_key: String, cur_key: String) -> int:
+	if prev_key == "" or cur_key == "":
+		return 999
+	var p_parts: PackedStringArray = prev_key.split("-")
+	var c_parts: PackedStringArray = cur_key.split("-")
+	if p_parts.size() != 3 or c_parts.size() != 3:
+		return 999
+	# Anchor at local noon (12:00) to avoid 23h/25h DST boundary drift.
+	var t0: int = Time.get_unix_time_from_datetime_dict({
+		"year": int(p_parts[0]), "month": int(p_parts[1]), "day": int(p_parts[2]),
+		"hour": 12, "minute": 0, "second": 0,
+	})
+	var t1: int = Time.get_unix_time_from_datetime_dict({
+		"year": int(c_parts[0]), "month": int(c_parts[1]), "day": int(c_parts[2]),
+		"hour": 12, "minute": 0, "second": 0,
+	})
+	return int(round(float(t1 - t0) / 86400.0))
+
+static func evaluate_daily_streak_completion(
+	prev_date: String,
+	today_date: String,
+	cur_streak: int,
+	freezes: int,
+	days_toward_freeze: int,
+	max_freezes: int = 2
+) -> Dictionary:
+	if prev_date == today_date and prev_date != "":
+		return {
+			"status": "already_done",
+			"daily_streak": maxi(1, cur_streak),
+			"streak_freezes": clampi(freezes, 0, max_freezes),
+			"freezes_consumed": 0,
+			"days_toward_freeze": clampi(days_toward_freeze, 0, 4),
+			"freeze_earned": false,
+		}
+
+	var gap: int = date_key_delta_days(prev_date, today_date)
+	var new_streak: int = 1
+	var new_freezes: int = clampi(freezes, 0, max_freezes)
+	var consumed: int = 0
+	var status: String = "continued"
+
+	if prev_date == "" or cur_streak <= 0:
+		new_streak = 1
+		status = "continued"
+	elif gap == 1:
+		new_streak = cur_streak + 1
+		status = "continued"
+	elif gap > 1 and (gap - 1) <= new_freezes:
+		consumed = gap - 1
+		new_freezes -= consumed
+		new_streak = cur_streak + 1
+		status = "freeze_used"
+	else:
+		new_streak = 1
+		status = "reset"
+
+	var new_days_toward: int = (maxi(0, days_toward_freeze) + 1) % 5
+	var earned: bool = false
+	if new_days_toward == 0 and new_freezes < max_freezes:
+		new_freezes += 1
+		earned = true
+
+	return {
+		"status": status,
+		"daily_streak": new_streak,
+		"streak_freezes": new_freezes,
+		"freezes_consumed": consumed,
+		"days_toward_freeze": new_days_toward,
+		"freeze_earned": earned,
+	}
+
+static func build_unfinished_goal_prompt(
+	score: int,
+	best_score: int,
+	new_best: bool,
+	is_daily_mode: bool,
+	daily_done_today: bool,
+	daily_streak: int,
+	streak_freezes: int,
+	days_toward_freeze: int,
+	stage_goal_prog: int,
+	stage_goal_target: int
+) -> String:
+	var rem_goal: int = stage_goal_target - stage_goal_prog
+	if not is_daily_mode and stage_goal_target > 0 and rem_goal > 0 and rem_goal <= 2:
+		return "SO CLOSE! Only %d more to clear Stage goal!" % rem_goal
+	if not new_best and score > 0 and best_score > score and (best_score - score) <= 300:
+		return "Only %d pts away from your Best!" % (best_score - score)
+	if not daily_done_today:
+		if daily_streak > 0:
+			return "Daily Puzzle ready — keep your %d-day streak!" % daily_streak
+		return "Daily Puzzle ready — win +45 Coins today!"
+	if streak_freezes < 2:
+		var left: int = maxi(1, 5 - clampi(days_toward_freeze, 0, 4))
+		return "%d more Daily win%s to earn a Streak Freeze!" % [left, "" if left == 1 else "s"]
+	return "Streak shielded (%d Freezes) — chase a new Best!" % streak_freezes
+
 static func get_theme(theme_id: String) -> Dictionary:
 	for t in THEMES:
 		if t["id"] == theme_id:

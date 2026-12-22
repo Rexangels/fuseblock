@@ -13,15 +13,11 @@ var ice_overlay_texture: ImageTexture
 var well_texture: ImageTexture
 var board_texture: ImageTexture
 var backdrop_texture: ImageTexture
+var colorblind_symbols: bool = false
 
-func bake_for_theme(theme: Dictionary) -> void:
-	gem_textures.clear()
-	var colors: Array = theme["colors"]
-	var highlights: Array = theme["highlights"]
-	var shadows: Array = theme["shadows"]
-	var style_mode: String = str(theme.get("id", "midnight"))
-	for i in range(colors.size()):
-		gem_textures.append(_bake_gem(colors[i], highlights[i], shadows[i], style_mode))
+func bake_for_theme(theme: Dictionary, include_symbols: bool = false) -> void:
+	colorblind_symbols = include_symbols
+	rebake_gems(theme, include_symbols)
 	well_texture = _bake_well(theme["well_bg"], theme["frame_bg"])
 	board_texture = _bake_full_board_sockets(theme["frame_bg"], theme["well_bg"])
 	backdrop_texture = _bake_backdrop(theme)
@@ -29,6 +25,16 @@ func bake_for_theme(theme: Dictionary) -> void:
 		stone_texture = _bake_stone()
 	if ice_overlay_texture == null:
 		ice_overlay_texture = _bake_ice_overlay()
+
+func rebake_gems(theme: Dictionary, include_symbols: bool) -> void:
+	colorblind_symbols = include_symbols
+	gem_textures.clear()
+	var colors: Array = theme["colors"]
+	var highlights: Array = theme["highlights"]
+	var shadows: Array = theme["shadows"]
+	var style_mode: String = str(theme.get("id", "midnight"))
+	for i in range(colors.size()):
+		gem_textures.append(_bake_gem(colors[i], highlights[i], shadows[i], style_mode, i, include_symbols))
 
 func _bake_backdrop(theme: Dictionary) -> ImageTexture:
 	# Low-res GPU-filtered backdrop texture (135x240) = 1 draw call, zero mobile overdraw!
@@ -107,7 +113,33 @@ func _rounded_box_sdf(px: float, py: float, half_w: float, half_h: float, rad: f
 	var oy: float = maxf(qy, 0.0)
 	return sqrt(ox * ox + oy * oy) + minf(maxf(qx, qy), 0.0) - rad
 
-func _bake_gem(base: Color, hi: Color, sh: Color, style_mode: String) -> ImageTexture:
+func _symbol_sdf(nx: float, ny: float, color_idx: int) -> float:
+	# Normalized SDFs for 5 unmistakable WCAG 1.4.1 colorblind-safe gem symbols:
+	# 0=Diamond, 1=4-Point Star, 2=Hexagon, 3=Upward Triangle, 4=Bold Ring
+	match color_idx % 5:
+		0:
+			return (absf(nx) + absf(ny)) - 0.43
+		1:
+			var ax: float = absf(nx)
+			var ay: float = absf(ny)
+			var px: float = maxf(ax, ay)
+			var py: float = minf(ax, ay)
+			return (px - 0.48) * 0.4808 + py * 0.8768
+		2:
+			var hx: float = absf(nx)
+			var hy: float = absf(ny)
+			return maxf(hx * 0.866025 + hy * 0.5, hy) - 0.38
+		3:
+			var tx: float = absf(nx)
+			var ty: float = ny - 0.06
+			var d1: float = ty - 0.30
+			var d2: float = tx * 0.8654 - (ty + 0.44) * 0.5010
+			return maxf(d1, d2)
+		_:
+			var r_len: float = sqrt(nx * nx + ny * ny)
+			return absf(r_len - 0.29) - 0.10
+
+func _bake_gem(base: Color, hi: Color, sh: Color, style_mode: String, color_idx: int = 0, include_symbols: bool = false) -> ImageTexture:
 	var img := Image.create(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGBA8)
 	var half: float = TEX_SIZE * 0.5
 	var box_half: float = half - 3.5
@@ -175,6 +207,18 @@ func _bake_gem(base: Color, hi: Color, sh: Color, style_mode: String) -> ImageTe
 				var dia: float = absf(nx) + absf(ny)
 				if dia > 0.42 and dia < 0.50:
 					col = col.lerp(Color.WHITE, 0.16)
+
+			# Engraved high-contrast colorblind symbol (WCAG 1.4.1 non-color cue)
+			if include_symbols and bevel_depth > 0.45:
+				var sym_d: float = _symbol_sdf(nx, ny, color_idx)
+				if sym_d < 0.075:
+					if sym_d < 0.0:
+						var sym_aa: float = clampf((-sym_d) / 0.045, 0.0, 1.0)
+						var emboss: float = clampf(0.86 - ny * 0.12, 0.72, 0.94)
+						col = col.lerp(Color.WHITE, sym_aa * emboss)
+					else:
+						var outline_k: float = clampf(1.0 - sym_d / 0.075, 0.0, 1.0)
+						col = col.lerp(sh.darkened(0.68), outline_k * 0.74)
 
 			col.a = edge_aa
 			img.set_pixel(x, y, col)
