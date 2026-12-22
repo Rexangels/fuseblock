@@ -10,6 +10,7 @@ on:
       - "scenes/**"
       - "assets/**"
       - "addons/**"
+      - "tests/**"
       - ".github/workflows/build-android-apk.yml"
   workflow_dispatch:
 
@@ -39,6 +40,12 @@ jobs:
           ln -sf "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_android_debug.perfetto.apk" "$HOME/.local/share/godot/export_templates/4.7.2.stable/android_debug.apk"
           ln -sf "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_android_debug.perfetto.apk" "$HOME/.local/share/godot/export_templates/4.7.2.stable/android_release.apk"
 
+      - name: Import Project & Run Godot Headless Tests
+        run: |
+          GODOT="$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64"
+          "$GODOT" --headless --path . --import --quit
+          timeout 45 "$GODOT" --headless --path . --script res://tests/test_fuseblock.gd
+
       - name: Configure Godot Android Export & Build Signed APK
         run: |
           mkdir -p "$RUNNER_TEMP/sdk/build-tools/34.0.0" "$RUNNER_TEMP/sdk/platform-tools" "$HOME/.config/godot" builds
@@ -63,7 +70,6 @@ jobs:
           EOF
 
           GODOT="$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64"
-          "$GODOT" --headless --path . --import --quit || true
           "$GODOT" --headless --path . --export-debug "Android Debug APK" "builds/FuseBlock-beta.apk"
           apksigner verify --verbose builds/FuseBlock-beta.apk
 

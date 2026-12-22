@@ -9,6 +9,7 @@ const MIX_RATE: int = 22050
 var muted: bool = false
 var music_enabled: bool = true
 var haptics_enabled: bool = true
+var ad_ducking: bool = false
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
 var _bgm_player: AudioStreamPlayer
@@ -85,6 +86,15 @@ func _load_bgm() -> void:
 func _process(delta: float) -> void:
 	if _bgm_player == null:
 		return
+	if ad_ducking:
+		_bgm_player.stream_paused = true
+		if _bgm_chal_player != null:
+			_bgm_chal_player.stream_paused = true
+		return
+	if _bgm_player.stream_paused:
+		_bgm_player.stream_paused = false
+	if _bgm_chal_player != null and _bgm_chal_player.stream_paused:
+		_bgm_chal_player.stream_paused = false
 	if not music_enabled:
 		if _bgm_player.playing:
 			_bgm_player.stop()
@@ -112,6 +122,13 @@ func _process(delta: float) -> void:
 	_bgm_player.pitch_scale = 1.0 # Always locked to exact concert pitch so SFX never drift out of key!
 	if _bgm_chal_player != null:
 		_bgm_chal_player.pitch_scale = 1.0
+
+func set_ad_ducking(active: bool) -> void:
+	ad_ducking = active
+	if _bgm_player != null:
+		_bgm_player.stream_paused = active
+	if _bgm_chal_player != null:
+		_bgm_chal_player.stream_paused = active
 
 func set_music_enabled(enabled: bool) -> void:
 	music_enabled = enabled

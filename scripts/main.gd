@@ -261,6 +261,8 @@ func _ready() -> void:
 	monet.ad_exit_detected.connect(_on_ad_exit_detected)
 	monet.rv_funnel_event.connect(_on_rv_funnel_event)
 	monet.iap_entitlement_event.connect(_on_iap_entitlement_event)
+	monet.ad_playback_state_changed.connect(_on_ad_playback_state_changed)
+	monet.ad_unavailable.connect(_on_ad_unavailable)
 	_init_bg_orbs()
 	_init_ambient_particles()
 	_init_splash_motes()
@@ -467,7 +469,7 @@ func _handle_back_action() -> void:
 	if splash_active:
 		splash_t = maxf(splash_t, SPLASH_DUR - 0.35)
 		return
-	if monet != null and monet.mock_ad_active:
+	if monet != null and monet.is_ad_showing():
 		return
 	if state == State.EXIT_CONFIRM:
 		# Pressing Back a second time while Exit dialog is shown exits cleanly right away!
@@ -2121,6 +2123,15 @@ func _compute_board_metrics() -> Dictionary:
 	var fill_pct: int = int(round(float(filled) * 100.0 / float(GRID_SIZE * GRID_SIZE)))
 	return { "fill_pct": fill_pct, "max_zone": max_zone }
 
+func _on_ad_playback_state_changed(is_playing: bool) -> void:
+	if sfx != null:
+		sfx.set_ad_ducking(is_playing)
+
+func _on_ad_unavailable(_placement: String) -> void:
+	_show_shop_toast("AD LOADING — TRY AGAIN SOON")
+	if sfx != null:
+		sfx.invalid()
+
 func _on_rewarded_completed(placement: String) -> void:
 	if analytics != null:
 		analytics.track("ad_watched", { "placement": placement, "stage": stage })
@@ -2329,7 +2340,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
 		_handle_go_back_request()
 		return
-	if monet.mock_ad_active:
+	if monet.is_ad_showing():
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var pos: Vector2 = _to_game_pos(get_local_mouse_position())
@@ -2446,7 +2457,10 @@ func _on_press(pos: Vector2) -> void:
 		elif BTN_PAUSE_EXIT_RECT.has_point(pos):
 			_request_exit_confirm()
 		elif BTN_PRIVACY_RECT.has_point(pos):
-			OS.shell_open(Monetization.PRIVACY_POLICY_URL)
+			if monet.can_show_privacy_options() and pos.x < BTN_PRIVACY_RECT.get_center().x:
+				monet.show_privacy_options()
+			else:
+				OS.shell_open(Monetization.PRIVACY_POLICY_URL)
 			sfx.button()
 		return
 
@@ -3903,7 +3917,8 @@ func _draw_pause_overlay() -> void:
 	_draw_box(BTN_PAUSE_EXIT_RECT, Color("3A2230"), 14, Color("8C485B"), 1)
 	_draw_text_centered(BTN_PAUSE_EXIT_RECT.get_center(), "EXIT GAME", 14, Color("FFB5C2"))
 
-	_draw_text_centered(BTN_PRIVACY_RECT.get_center(), "Veltro Games  •  Privacy Policy  •  v1.0.0", 11, Color("8492BC"), false)
+	var privacy_lbl: String = "Ad Privacy Options  •  Privacy Policy  •  v1.0.0" if (monet != null and monet.can_show_privacy_options()) else "Veltro Games  •  Privacy Policy  •  v1.0.0"
+	_draw_text_centered(BTN_PRIVACY_RECT.get_center(), privacy_lbl, 11, Color("8492BC"), false)
 
 func _draw_refill_overlay() -> void:
 	_draw_modal_scrim()
