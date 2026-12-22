@@ -247,9 +247,12 @@ var shockwaves: Array = []
 var fly_tiles: Array = []
 var float_texts: Array = []
 var beams: Array = []
+var vfx_bursts: Array = []
+var lightning_arcs: Array = []
 var bg_orbs: Array = []
 var static_box_cache: Dictionary = {}
 var _dyn_sb: StyleBoxFlat
+var _cur_draw_origin: Vector2 = Vector2.ZERO
 
 # Bundled Fredoka bold & medium fonts
 var font_bold: Font
@@ -315,6 +318,7 @@ func _load_ui_icons() -> void:
 	var names: Array[String] = [
 		"smash", "bomb", "shuffle", "coin", "crown", "gear", "chest", "daily",
 		"freeze", "noads", "coins_pile", "flame", "revive", "logo_wordmark", "veltro_mark",
+		"core_t2", "core_t3", "fx_bomb_blast", "fx_nova_burst",
 	]
 	for nm in names:
 		var path: String = "res://assets/icons/%s.png" % nm
@@ -335,6 +339,17 @@ func _draw_ui_icon(name: String, center: Vector2, size: float, tint: Color = Col
 		return false
 	var r := Rect2(center - Vector2(size * 0.5, size * 0.5), Vector2(size, size))
 	draw_texture_rect(tex, r, false, tint)
+	return true
+
+func _draw_ui_icon_rotated(name: String, center: Vector2, size: float, rot: float, tint: Color = Color.WHITE) -> bool:
+	if not ui_icons.has(name):
+		return false
+	var tex: Texture2D = ui_icons[name]
+	if tex == null:
+		return false
+	draw_set_transform(_cur_draw_origin + center, rot, Vector2.ONE)
+	draw_texture_rect(tex, Rect2(-Vector2(size * 0.5, size * 0.5), Vector2(size, size)), false, tint)
+	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
 	return true
 
 func _draw_ui_icon_rect(name: String, rect: Rect2, tint: Color = Color.WHITE) -> bool:
@@ -895,6 +910,8 @@ func _start_new_game() -> void:
 	fly_tiles.clear()
 	float_texts.clear()
 	beams.clear()
+	vfx_bursts.clear()
+	lightning_arcs.clear()
 	goal_orbs.clear()
 	goal_pulse = 0.0
 	shake_mag = 0.0
@@ -1002,6 +1019,8 @@ func _start_daily_challenge(force_fresh: bool = false) -> void:
 	fly_tiles.clear()
 	float_texts.clear()
 	beams.clear()
+	vfx_bursts.clear()
+	lightning_arcs.clear()
 	goal_orbs.clear()
 	goal_pulse = 0.0
 	shake_mag = 0.0
@@ -1916,29 +1935,34 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 
 		for zs in zap_sources:
 			var zp: Vector2 = _cell_center(zs.x, zs.y)
-			_spawn_shockwave(zp, Color("FFE070"), 135.0, 0.42)
-			_trigger_board_ripple(zp, 10.5)
+			_spawn_bomb_blast(zp, true)
 			sfx.zap()
-			_spawn_float_text(zp + Vector2(0, -18), "3x3 BLAST!", Color("FFE070"), 23)
+			_spawn_float_text(zp + Vector2(0, -22), "3x3 BLAST!", Color("FFE070"), 23)
 
 		if nova_sources.size() > 0:
 			total_novas += nova_sources.size()
 			_record_first_nova_if_needed()
 			sfx.nova()
-			board_flash_col = Color.WHITE
-			board_flash_alpha = 0.72
+			board_flash_col = Color("E8F4FF")
+			board_flash_alpha = 0.78
+			var fallback_col: int = int(res["nova_colors"][0]) if res["nova_colors"].size() > 0 else 0
 			for ns in nova_sources:
 				var np: Vector2 = _cell_center(ns.x, ns.y)
-				_spawn_shockwave(np, Color.WHITE, 280.0, 0.52)
-				_trigger_board_ripple(np, 13.0)
+				var n_col: int = fallback_col
+				for ci in cleared_info:
+					if ci["pos"] == ns:
+						n_col = int(ci["color"])
+						break
+				var nova_targets: Array[Vector2] = []
 				for ci in cleared_info:
 					var tp: Vector2 = _cell_center(ci["pos"].x, ci["pos"].y)
-					if np.distance_to(tp) > 10.0:
-						_spawn_line_beam(np, tp, _theme_color(ci["color"]).lightened(0.25), 9.0)
-			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.45), "COLOR NOVA!", Color.WHITE, 32)
+					if np.distance_to(tp) > 10.0 and (int(ci["color"]) == n_col or nova_sources.size() == 1):
+						nova_targets.append(tp)
+				_spawn_nova_burst(np, nova_targets, n_col)
+			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.44), "COLOR NOVA!", Color.WHITE, 33)
 			gained += int(round(nova_sources.size() * 250 * fever_mult))
-			shake_mag = maxf(shake_mag, 9.5)
-			hitstop_timer = maxf(hitstop_timer, 0.018)
+			shake_mag = maxf(shake_mag, 10.5)
+			hitstop_timer = maxf(hitstop_timer, 0.022)
 		else:
 			shake_mag = maxf(shake_mag, 3.8 + float(lines_count) * 1.8 + float(zap_sources.size()) * 2.2)
 
@@ -2132,7 +2156,10 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 		_capture_undo_snapshot()
 		bomb_count -= 1
 		sfx.zap()
-		_spawn_shockwave(_cell_center(gx, gy), Color("FF9C70"), 155.0, 0.44)
+		_spawn_bomb_blast(_cell_center(gx, gy), false)
+		board_flash_col = Color("FFB35C")
+		board_flash_alpha = maxf(board_flash_alpha, 0.42)
+		hitstop_timer = maxf(hitstop_timer, 0.014)
 	else:
 		_capture_undo_snapshot()
 		smash_count -= 1
@@ -2156,7 +2183,7 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 		var t_color: int = grid[pos.y][pos.x]["color"]
 		if t_tier == 2 and not done.has(pos):
 			done[pos] = true
-			_spawn_shockwave(_cell_center(pos.x, pos.y), Color("FFE070"), 135.0, 0.42)
+			_spawn_bomb_blast(_cell_center(pos.x, pos.y), true)
 			sfx.zap()
 			for dy in range(-1, 2):
 				for dx in range(-1, 2):
@@ -2169,13 +2196,21 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 			nova_hit = true
 			total_novas += 1
 			sfx.nova()
-			_spawn_shockwave(_cell_center(pos.x, pos.y), Color.WHITE, 280.0, 0.52)
+			board_flash_col = Color("E8F4FF")
+			board_flash_alpha = maxf(board_flash_alpha, 0.72)
+			var nova_targets: Array[Vector2] = []
 			for yy in range(GRID_SIZE):
 				for xx in range(GRID_SIZE):
 					var nb := Vector2i(xx, yy)
-					if grid[yy][xx] != null and not bool(grid[yy][xx].get("stone", false)) and grid[yy][xx]["color"] == t_color and not to_clear.has(nb):
-						to_clear[nb] = true
-						q.append(nb)
+					if grid[yy][xx] != null and not bool(grid[yy][xx].get("stone", false)) and grid[yy][xx]["color"] == t_color:
+						if nb != pos:
+							nova_targets.append(_cell_center(xx, yy))
+						if not to_clear.has(nb):
+							to_clear[nb] = true
+							q.append(nb)
+			_spawn_nova_burst(_cell_center(pos.x, pos.y), nova_targets, t_color)
+			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.44), "COLOR NOVA!", Color.WHITE, 33)
+			hitstop_timer = maxf(hitstop_timer, 0.020)
 
 	var count: int = 0
 	var ice_pw: int = 0
@@ -2562,6 +2597,90 @@ func _spawn_ice_shatter(pos: Vector2) -> void:
 
 func _spawn_shockwave(pos: Vector2, col: Color, max_r: float, dur: float) -> void:
 	shockwaves.append({ "pos": pos, "col": col, "r": 10.0, "max_r": max_r, "t": 0.0, "dur": dur })
+
+func _spawn_vfx_burst(pos: Vector2, tex_name: String, max_size: float, dur: float, tint: Color = Color.WHITE, rot_spd: float = 0.0, delay: float = 0.0, start_scale: float = 0.22, end_scale: float = 1.25) -> void:
+	vfx_bursts.append({
+		"pos": pos,
+		"tex": tex_name,
+		"size": max_size,
+		"t": -delay,
+		"dur": dur,
+		"tint": tint,
+		"rot": randf() * TAU,
+		"rot_spd": rot_spd,
+		"s0": start_scale,
+		"s1": end_scale,
+	})
+
+func _spawn_lightning_arc(from_pos: Vector2, to_pos: Vector2, col: Color, dur: float = 0.42, width: float = 5.5) -> void:
+	lightning_arcs.append({
+		"a": from_pos,
+		"b": to_pos,
+		"col": col,
+		"t": 0.0,
+		"dur": dur,
+		"w": width,
+		"seed": randi(),
+	})
+
+func _spawn_bomb_blast(center: Vector2, is_zap: bool = false) -> void:
+	# Multi-layered studio Bomb / T2 3x3 blast: fiery Nano Banana shockwave + hot flash + double rings + ember sparks!
+	var main_tint: Color = Color(1.0, 1.0, 0.80, 1.0) if is_zap else Color(1.0, 0.96, 0.88, 1.0)
+	_spawn_vfx_burst(center, "fx_bomb_blast", 232.0, 0.48, main_tint, 1.55, 0.0, 0.24, 1.28)
+	_spawn_vfx_burst(center, "fx_bomb_blast", 136.0, 0.20, Color(1.0, 1.0, 0.92, 0.95), -3.2, 0.0, 0.35, 1.05)
+	_spawn_shockwave(center, Color("FF8C3B") if not is_zap else Color("FFE070"), 165.0, 0.44)
+	_spawn_shockwave(center, Color("FFF2A6"), 112.0, 0.28)
+	_trigger_board_ripple(center, 11.5)
+	for i in range(22):
+		var ang: float = randf() * TAU
+		var spd: float = randf_range(135.0, 410.0)
+		var p_col: Color = Color("FFF4B8") if (i % 3 == 0) else (Color("FFAA3B") if (i % 3 == 1) else Color("FF5436"))
+		particles.append({
+			"pos": center + Vector2(cos(ang), sin(ang)) * randf_range(4.0, 18.0),
+			"vel": Vector2(cos(ang), sin(ang)) * spd,
+			"size": randf_range(4.2, 10.5),
+			"col": p_col,
+			"life": randf_range(0.32, 0.62),
+			"rot": randf_range(0.0, TAU),
+			"vrot": randf_range(-14.0, 14.0),
+			"kind": "sparkle" if (i % 4 == 0) else ("shard" if (i % 2 == 0) else "dot"),
+		})
+
+func _spawn_nova_burst(origin_pos: Vector2, target_positions: Array, col_idx: int) -> void:
+	# Cinematic Color Nova Fuse: prismatic supernova + counter-rotating prism star + forked plasma lightning + target flares!
+	var base_col: Color = _theme_color(col_idx)
+	var bright_col: Color = base_col.lightened(0.35)
+	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 350.0, 0.72, Color.WHITE, 1.10, 0.0, 0.18, 1.42)
+	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 215.0, 0.46, Color(bright_col.r, bright_col.g, bright_col.b, 0.92), -2.25, 0.0, 0.28, 1.18)
+	_spawn_shockwave(origin_pos, Color.WHITE, 310.0, 0.56)
+	_spawn_shockwave(origin_pos, bright_col, 245.0, 0.46)
+	_spawn_shockwave(origin_pos, Color("A8F5FF"), 172.0, 0.34)
+	_trigger_board_ripple(origin_pos, 14.0)
+
+	var arc_limit: int = mini(target_positions.size(), 16)
+	for idx in range(arc_limit):
+		var tp: Vector2 = target_positions[idx]
+		if origin_pos.distance_to(tp) > 10.0:
+			_spawn_lightning_arc(origin_pos, tp, bright_col, 0.42, 5.8)
+			if idx < 14:
+				var stagger: float = 0.03 + float(idx % 5) * 0.022
+				_spawn_vfx_burst(tp, "fx_nova_burst", 96.0, 0.36, bright_col, 2.4, stagger, 0.25, 1.15)
+				_spawn_shockwave(tp, Color.WHITE, 52.0, 0.30)
+
+	for i in range(28):
+		var ang: float = randf() * TAU
+		var spd: float = randf_range(90.0, 370.0)
+		var sp_col: Color = Color.WHITE if (i % 3 == 0) else (bright_col if (i % 3 == 1) else Color("A8F7FF"))
+		particles.append({
+			"pos": origin_pos + Vector2(cos(ang), sin(ang)) * randf_range(6.0, 24.0),
+			"vel": Vector2(cos(ang), sin(ang)) * spd,
+			"size": randf_range(5.5, 11.5),
+			"col": sp_col,
+			"life": randf_range(0.45, 0.85),
+			"rot": randf_range(0.0, TAU),
+			"vrot": randf_range(-10.0, 10.0),
+			"kind": "sparkle" if (i % 2 == 0) else "shard",
+		})
 
 func _spawn_line_beam(a: Vector2, b: Vector2, col: Color, width: float) -> void:
 	beams.append({ "a": a, "b": b, "col": col, "w": width, "t": 0.0, "dur": 0.28 })
@@ -3146,11 +3265,29 @@ func _process(delta: float) -> void:
 		if p["life"] <= 0.0:
 			particles.remove_at(i_p)
 		else:
-			p["vel"].y += 460.0 * delta
-			p["vel"] *= (1.0 - minf(0.8, delta * 2.4))
+			var kind_p: String = str(p.get("kind", "dot"))
+			p["vel"].y += (160.0 if kind_p == "sparkle" else 460.0) * delta
+			p["vel"] *= (1.0 - minf(0.8, delta * (3.2 if kind_p == "sparkle" else 2.4)))
 			p["pos"] += p["vel"] * delta
 			p["rot"] = float(p.get("rot", 0.0)) + float(p.get("vrot", 0.0)) * delta
 		i_p -= 1
+
+	var i_v: int = vfx_bursts.size() - 1
+	while i_v >= 0:
+		var vb: Dictionary = vfx_bursts[i_v]
+		vb["t"] += delta
+		vb["rot"] = float(vb["rot"]) + float(vb["rot_spd"]) * delta
+		if vb["t"] >= vb["dur"]:
+			vfx_bursts.remove_at(i_v)
+		i_v -= 1
+
+	var i_la: int = lightning_arcs.size() - 1
+	while i_la >= 0:
+		var la: Dictionary = lightning_arcs[i_la]
+		la["t"] += delta
+		if la["t"] >= la["dur"]:
+			lightning_arcs.remove_at(i_la)
+		i_la -= 1
 
 	var i_s: int = shockwaves.size() - 1
 	while i_s >= 0:
@@ -3391,18 +3528,30 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 
 	var body := r.grow(-2.0)
 
-	# Tier 2 (Diamond Core) & Tier 3 (Prism Star Core) strictly inside gem face!
+	# Tier 2 (3D Faceted Diamond Core) & Tier 3 (3D Prismatic Star Core) strictly inside gem face!
 	if tier == 2:
-		var pulse: float = 0.5 + 0.5 * sin(time_elapsed * 6.0)
+		var pulse: float = 0.5 + 0.5 * sin(time_elapsed * 5.4)
 		var border_col := Color(1.0, 0.94, 0.65, alpha * (0.65 + 0.30 * pulse))
 		_draw_dyn_box(body.grow(-2.0), Color(0, 0, 0, 0), maxi(2, rad - 2), border_col, 2)
-		_draw_star(body.get_center(), body.size.x * 0.26, body.size.x * 0.10, 4, 0.0, Color(1, 1, 1, alpha * 0.95))
+		var core2_sz: float = body.size.x * (0.70 + 0.045 * pulse)
+		draw_circle(body.get_center() + Vector2(0.0, 1.5), body.size.x * 0.21, Color(0.03, 0.05, 0.12, alpha * 0.24))
+		if not _draw_ui_icon("core_t2", body.get_center(), core2_sz, Color(1, 1, 1, alpha)):
+			_draw_star(body.get_center(), body.size.x * 0.26, body.size.x * 0.10, 4, 0.0, Color(1, 1, 1, alpha * 0.95))
 	elif tier >= 3:
 		var pulse3: float = 0.5 + 0.5 * sin(time_elapsed * 6.5)
 		_draw_dyn_box(body.grow(-3.0), Color(1.0, 1.0, 1.0, alpha * (0.14 + 0.10 * pulse3)), maxi(2, rad - 3))
 		_draw_dyn_box(body.grow(-2.0), Color(0, 0, 0, 0), maxi(2, rad - 2), Color(1, 1, 1, alpha * (0.85 + 0.15 * pulse3)), 2)
-		_draw_star(body.get_center(), body.size.x * 0.31, body.size.x * 0.13, 8, time_elapsed * 1.15, Color(1, 1, 1, alpha))
-		draw_circle(body.get_center(), body.size.x * 0.09, Color(base.r, base.g, base.b, alpha))
+		var core3_sz: float = body.size.x * (0.77 + 0.05 * pulse3)
+		draw_circle(body.get_center(), body.size.x * 0.27, Color(1.0, 1.0, 1.0, alpha * (0.18 + 0.14 * pulse3)))
+		draw_circle(body.get_center() + Vector2(0.0, 1.5), body.size.x * 0.23, Color(0.04, 0.05, 0.14, alpha * 0.26))
+		if not _draw_ui_icon_rotated("core_t3", body.get_center(), core3_sz, time_elapsed * 0.65, Color(1, 1, 1, alpha)):
+			_draw_star(body.get_center(), body.size.x * 0.31, body.size.x * 0.13, 8, time_elapsed * 1.15, Color(1, 1, 1, alpha))
+			draw_circle(body.get_center(), body.size.x * 0.09, Color(base.r, base.g, base.b, alpha))
+		if alpha > 0.8 and body.size.x >= 32.0:
+			var orb_a: float = time_elapsed * 2.4 + rect.position.x * 0.05
+			var orb_r: float = body.size.x * 0.32
+			var sp_p: Vector2 = body.get_center() + Vector2(cos(orb_a), sin(orb_a)) * orb_r
+			_draw_star(sp_p, 4.2, 1.4, 4, orb_a, Color(1.0, 0.98, 0.85, alpha * 0.92))
 
 	# Keep color identity readable on Tier 2/3 gems when Colorblind Symbols are enabled
 	if colorblind_mode and tier >= 2 and alpha > 0.5 and body.size.x >= 28.0:
@@ -3503,14 +3652,17 @@ func _draw() -> void:
 	if shake_mag > 0.2:
 		shake = Vector2(randf_range(-shake_mag, shake_mag), randf_range(-shake_mag, shake_mag))
 
-	draw_set_transform(layout_offset, 0.0, Vector2.ONE)
+	_cur_draw_origin = layout_offset
+	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
 	_draw_hud()
 
-	draw_set_transform(layout_offset + shake, 0.0, Vector2.ONE)
+	_cur_draw_origin = layout_offset + shake
+	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
 	_draw_board()
 	_draw_effects()
 
-	draw_set_transform(layout_offset, 0.0, Vector2.ONE)
+	_cur_draw_origin = layout_offset
+	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
 	_draw_charge_bar()
 	_draw_tray()
 	_draw_goal_orbs()
@@ -3560,6 +3712,7 @@ func _draw() -> void:
 	if splash_active:
 		_draw_studio_splash()
 
+	_cur_draw_origin = Vector2.ZERO
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_hud() -> void:
@@ -3917,11 +4070,56 @@ func _draw_effects() -> void:
 		col.a = k * 0.85
 		draw_line(bm["a"], bm["b"], col, bm["w"] * k)
 
+	# Crackling forked plasma lightning arcs for Color Nova Fuse!
+	for la in lightning_arcs:
+		var p_t: float = clampf(la["t"] / la["dur"], 0.0, 1.0)
+		var fade: float = 1.0 - pow(p_t, 1.7)
+		var a_pt: Vector2 = la["a"]
+		var b_pt: Vector2 = la["b"]
+		var diff: Vector2 = b_pt - a_pt
+		var dist: float = diff.length()
+		if dist < 2.0:
+			continue
+		var perp: Vector2 = Vector2(-diff.y, diff.x) / dist
+		var segs: int = 6
+		var flicker_step: int = int(floor(la["t"] * 24.0))
+		var pts := PackedVector2Array()
+		pts.append(a_pt)
+		for si in range(1, segs):
+			var u: float = float(si) / float(segs)
+			var env: float = sin(u * PI)
+			var h_val: float = sin(float(la["seed"] + si * 73 + flicker_step * 31) * 1.61803)
+			var jag: float = h_val * minf(24.0, dist * 0.14) * env
+			pts.append(a_pt.lerp(b_pt, u) + perp * jag)
+		pts.append(b_pt)
+		var c_glow: Color = la["col"]
+		c_glow.a = fade * 0.38
+		var c_mid: Color = la["col"].lightened(0.32)
+		c_mid.a = fade * 0.92
+		var c_core := Color(1.0, 1.0, 1.0, fade)
+		var bw: float = float(la["w"]) * (0.55 + 0.45 * fade)
+		draw_polyline(pts, c_glow, bw * 2.5, true)
+		draw_polyline(pts, c_mid, bw * 1.15, true)
+		draw_polyline(pts, c_core, maxf(1.5, bw * 0.46), true)
+		draw_circle(b_pt, 10.0 * fade, Color(1.0, 1.0, 1.0, fade * 0.85))
+
 	for sw in shockwaves:
 		var k: float = 1.0 - (sw["t"] / sw["dur"])
 		var col: Color = sw["col"]
 		col.a = k * 0.8
 		draw_arc(sw["pos"], sw["r"], 0.0, TAU, 36, col, maxf(1.5, 6.0 * k))
+
+	# Studio Nano Banana Bomb Fireball & Color Nova Supernova sprite bursts!
+	for vb in vfx_bursts:
+		if vb["t"] < 0.0:
+			continue
+		var k: float = clampf(vb["t"] / vb["dur"], 0.0, 1.0)
+		var ease_out: float = 1.0 - pow(1.0 - k, 3.0)
+		var sc: float = lerpf(float(vb["s0"]), float(vb["s1"]), ease_out)
+		var a_v: float = clampf(k / 0.12, 0.0, 1.0) * (1.0 - pow(k, 2.2))
+		var tint_v: Color = vb["tint"]
+		tint_v.a = tint_v.a * a_v
+		_draw_ui_icon_rotated(str(vb["tex"]), vb["pos"], float(vb["size"]) * sc, float(vb["rot"]), tint_v)
 
 	for ft in fly_tiles:
 		var k: float = ft["t"] / ft["dur"]
@@ -3936,7 +4134,9 @@ func _draw_effects() -> void:
 		col.a = a
 		var kind: String = str(p.get("kind", "dot"))
 		var sz: float = float(p["size"]) * (0.45 + 0.55 * a)
-		if kind == "ice_shard" or kind == "shard":
+		if kind == "sparkle":
+			_draw_star(p["pos"], sz * 1.25, sz * 0.34, 4, float(p.get("rot", 0.0)), col)
+		elif kind == "ice_shard" or kind == "shard":
 			var rot: float = float(p.get("rot", 0.0))
 			var pos: Vector2 = p["pos"]
 			var pts := PackedVector2Array([

@@ -549,6 +549,20 @@ func _run_tests(main: Node) -> void:
 	main._on_press(main.BTN_HOWTO_CLOSE_RECT.get_center())
 	assert_eq(main.state, main.State.TITLE, "GOT IT closes HOW TO PLAY cleanly")
 
+	# Sculpted 3D T2/T3 Star Cores + Cinematic Bomb & Nova VFX Assets
+	for asset_nm in ["core_t2", "core_t3", "fx_bomb_blast", "fx_nova_burst"]:
+		assert_true(main.ui_icons.has(asset_nm) and main.ui_icons[asset_nm] != null, "VFX/star asset '%s' loaded cleanly" % asset_nm)
+	main._start_new_game()
+	main._spawn_bomb_blast(Vector2(270, 400), false)
+	assert_true(main.vfx_bursts.size() >= 2, "Bomb blast spawns multi-layer fireball sprites")
+	main._spawn_nova_burst(Vector2(270, 400), [Vector2(100, 300), Vector2(400, 500)], 2)
+	assert_true(main.lightning_arcs.size() == 2, "Color Nova spawns forked plasma lightning arcs to targets")
+	assert_true(main.vfx_bursts.size() >= 6, "Color Nova spawns supernova + counter-prism + target flares")
+	for _step in range(30):
+		main._process(0.05)
+	assert_eq(main.vfx_bursts.size(), 0, "All VFX burst sprites expire cleanly after animation")
+	assert_eq(main.lightning_arcs.size(), 0, "All Nova lightning arcs expire cleanly after animation")
+
 	# Clean up test save file
 	if FileAccess.file_exists(main.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.SAVE_PATH))
