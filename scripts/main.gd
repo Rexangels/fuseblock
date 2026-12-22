@@ -35,6 +35,7 @@ const GOAL_CARD_RECT: Rect2 = Rect2(24, 114, 354, 64)
 const BOUNTY_CARD_RECT: Rect2 = Rect2(388, 114, 128, 64)
 
 # Overlay buttons
+const BTN_TITLE_EXIT_RECT: Rect2 = Rect2(414, 200, 68, 32)
 const BTN_PLAY_RECT: Rect2 = Rect2(95, 434, 350, 62)
 const BTN_DAILY_RECT: Rect2 = Rect2(95, 508, 350, 56)
 const BTN_NEW_FROM_TITLE_RECT: Rect2 = Rect2(95, 576, 170, 50)
@@ -48,17 +49,24 @@ const BTN_CLAIM_LOGIN_RECT: Rect2 = Rect2(115, 586, 310, 58)
 
 const BTN_REVIVE_RECT: Rect2 = Rect2(115, 530, 310, 52)
 const BTN_RETRY_RECT: Rect2 = Rect2(115, 594, 310, 52)
-const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(140, 658, 260, 42)
+const BTN_GAMEOVER_MENU_RECT: Rect2 = Rect2(115, 658, 148, 42)
+const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(277, 658, 148, 42)
 
-# Pause modal buttons (3 audio/haptics pills + live Colorblind Symbols toggle)
-const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(92, 294, 112, 48)
-const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(214, 294, 112, 48)
-const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(336, 294, 112, 48)
-const BTN_CB_TOGGLE_RECT: Rect2 = Rect2(92, 354, 356, 46)
-const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(115, 412, 310, 50)
-const BTN_RESUME_RECT: Rect2 = Rect2(115, 474, 310, 52)
-const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(115, 538, 310, 46)
-const BTN_PRIVACY_RECT: Rect2 = Rect2(165, 600, 210, 34)
+# Pause modal buttons (3 audio/haptics pills + live Colorblind toggle + Main Menu & Exit)
+const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(92, 276, 112, 46)
+const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(214, 276, 112, 46)
+const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(336, 276, 112, 46)
+const BTN_CB_TOGGLE_RECT: Rect2 = Rect2(92, 334, 356, 44)
+const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(115, 390, 310, 48)
+const BTN_RESUME_RECT: Rect2 = Rect2(115, 450, 310, 50)
+const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(115, 512, 149, 44)
+const BTN_PAUSE_MENU_RECT: Rect2 = Rect2(276, 512, 149, 44)
+const BTN_PAUSE_EXIT_RECT: Rect2 = Rect2(115, 568, 310, 42)
+const BTN_PRIVACY_RECT: Rect2 = Rect2(165, 632, 210, 34)
+
+# Exit confirmation modal buttons
+const BTN_EXIT_STAY_RECT: Rect2 = Rect2(115, 476, 310, 52)
+const BTN_EXIT_QUIT_RECT: Rect2 = Rect2(115, 540, 310, 48)
 
 # Refill mini-modal buttons
 const BTN_REFILL_AD_RECT: Rect2 = Rect2(94, 434, 352, 52)
@@ -80,6 +88,7 @@ const SAVE_PATH: String = "user://fuseblock_save.cfg"
 const SAVE_TMP_PATH: String = "user://fuseblock_save.tmp"
 const BACK_DEBOUNCE_MS: int = 320
 const MAX_STREAK_FREEZES: int = 2
+const SPLASH_DUR: float = 1.95
 const FUSE_CHARGE_GOAL: int = 15
 const MAX_SMASH: int = 99
 const MAX_BOMB: int = 99
@@ -88,7 +97,7 @@ const FEVER_THRESHOLD: int = 6
 const REFILL_COIN_COST: int = 45
 const REFILL_PACK3_COST: int = 120
 
-enum State { TITLE, PLAYING, STAGE_CLEAR, GAME_OVER, PAUSED, SHOP, REFILL, DAILY_LOGIN, IAP_CONFIRM }
+enum State { TITLE, PLAYING, STAGE_CLEAR, GAME_OVER, PAUSED, SHOP, REFILL, DAILY_LOGIN, IAP_CONFIRM, EXIT_CONFIRM }
 enum PowerMode { NONE, SMASH, BOMB }
 
 var state: int = State.TITLE
@@ -99,6 +108,12 @@ var analytics: Analytics
 var gem_art: GemArt
 var pending_iap_product: Dictionary = {}
 var ambient_particles: Array = []
+
+# Animated Veltro Games Studio Splash (replaces Godot logo with seamless dissolve into Title)
+var splash_active: bool = true
+var splash_t: float = 0.0
+var splash_chime_played: bool = false
+var splash_motes: Array = []
 
 # Responsive tall-phone / notch layout offset (cached on resize — zero per-frame Android JNI stalls!)
 var layout_offset: Vector2 = Vector2.ZERO
@@ -248,6 +263,7 @@ func _ready() -> void:
 	monet.iap_entitlement_event.connect(_on_iap_entitlement_event)
 	_init_bg_orbs()
 	_init_ambient_particles()
+	_init_splash_motes()
 	_load_save()
 	session_count += 1
 	monet.set_session_count(session_count)
@@ -280,7 +296,10 @@ func _init_fonts() -> void:
 		font_med = font_bold
 
 func _load_ui_icons() -> void:
-	var names: Array[String] = ["smash", "bomb", "shuffle", "coin", "crown", "gear", "chest", "daily"]
+	var names: Array[String] = [
+		"smash", "bomb", "shuffle", "coin", "crown", "gear", "chest", "daily",
+		"freeze", "noads", "coins_pile", "flame", "revive", "logo_wordmark", "veltro_mark",
+	]
 	for nm in names:
 		var path: String = "res://assets/icons/%s.png" % nm
 		if ResourceLoader.exists(path):
@@ -301,6 +320,33 @@ func _draw_ui_icon(name: String, center: Vector2, size: float, tint: Color = Col
 	var r := Rect2(center - Vector2(size * 0.5, size * 0.5), Vector2(size, size))
 	draw_texture_rect(tex, r, false, tint)
 	return true
+
+func _draw_ui_icon_rect(name: String, rect: Rect2, tint: Color = Color.WHITE) -> bool:
+	if not ui_icons.has(name):
+		return false
+	var tex: Texture2D = ui_icons[name]
+	if tex == null:
+		return false
+	draw_texture_rect(tex, rect, false, tint)
+	return true
+
+func _init_splash_motes() -> void:
+	splash_motes.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261222
+	for i in range(14):
+		var is_gold: bool = (i % 2 == 1)
+		var angle: float = rng.randf_range(-PI * 0.92, -PI * 0.08)
+		var speed: float = rng.randf_range(28.0, 74.0)
+		splash_motes.append({
+			"ox": rng.randf_range(-34.0, 34.0),
+			"oy": rng.randf_range(-24.0, 18.0),
+			"vx": cos(angle) * speed * 0.55,
+			"vy": sin(angle) * speed,
+			"sz": rng.randf_range(2.2, 4.4),
+			"delay": rng.randf_range(0.32, 0.72),
+			"col": Color("FFD56B") if is_gold else Color("6EEBFF"),
+		})
 
 func _apply_theme(id: String) -> void:
 	theme_id = id
@@ -367,13 +413,44 @@ func _update_layout_offset(force: bool = false) -> void:
 func _to_game_pos(screen_pos: Vector2) -> Vector2:
 	return screen_pos - layout_offset
 
+func _return_to_title(save_current_run: bool = false) -> void:
+	if save_current_run and not is_daily_mode:
+		_save_game(true)
+	is_daily_mode = false
+	power_mode = PowerMode.NONE
+	dragging_slot = -1
+	state = State.TITLE
+	_init_demo_board()
+	sfx.button()
+
+func _request_exit_confirm() -> void:
+	if state == State.EXIT_CONFIRM:
+		return
+	if state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR:
+		_save_game(not is_daily_mode)
+	return_state = state
+	state = State.EXIT_CONFIRM
+	sfx.button()
+
+func _quit_app() -> void:
+	_save_game(
+		state == State.PLAYING
+		or state == State.PAUSED
+		or state == State.STAGE_CLEAR
+		or (state == State.EXIT_CONFIRM and (return_state == State.PAUSED or return_state == State.PLAYING))
+		or has_saved_run
+	)
+	# Stop BGM players cleanly so audio never lingers during Android Activity exit
+	if sfx != null:
+		sfx.set_music_enabled(false)
+	if is_inside_tree():
+		get_tree().quit()
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR or has_saved_run)
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
-		_save_game(state == State.PLAYING or state == State.PAUSED or state == State.STAGE_CLEAR or has_saved_run)
-		if is_inside_tree():
-			get_tree().quit()
+		_quit_app()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_go_back_request()
 
@@ -387,9 +464,15 @@ func _handle_go_back_request(now_ms: int = -1) -> bool:
 	return true
 
 func _handle_back_action() -> void:
+	if splash_active:
+		splash_t = maxf(splash_t, SPLASH_DUR - 0.35)
+		return
 	if monet != null and monet.mock_ad_active:
 		return
-	if state == State.PLAYING:
+	if state == State.EXIT_CONFIRM:
+		# Pressing Back a second time while Exit dialog is shown exits cleanly right away!
+		_quit_app()
+	elif state == State.PLAYING:
 		power_mode = PowerMode.NONE
 		dragging_slot = -1
 		state = State.PAUSED
@@ -405,14 +488,9 @@ func _handle_back_action() -> void:
 		state = State.SHOP
 		sfx.button()
 	elif state == State.GAME_OVER or state == State.STAGE_CLEAR:
-		is_daily_mode = false
-		state = State.TITLE
-		_init_demo_board()
-		sfx.button()
-	elif state == State.TITLE:
-		_save_game(has_saved_run)
-		if is_inside_tree():
-			get_tree().quit()
+		_return_to_title(false)
+	elif state == State.TITLE or state == State.DAILY_LOGIN:
+		_request_exit_confirm()
 
 func _init_bg_orbs() -> void:
 	bg_orbs = [
@@ -2249,7 +2327,7 @@ func _spawn_float_text(pos: Vector2, text: String, col: Color, size: int) -> voi
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		_handle_back_action()
+		_handle_go_back_request()
 		return
 	if monet.mock_ad_active:
 		return
@@ -2264,12 +2342,28 @@ func _input(event: InputEvent) -> void:
 		_on_move(pos)
 
 func _on_press(pos: Vector2) -> void:
+	if splash_active:
+		if splash_t >= 0.35:
+			splash_t = maxf(splash_t, SPLASH_DUR - 0.32)
+		return
+
+	if state == State.EXIT_CONFIRM:
+		if BTN_EXIT_STAY_RECT.has_point(pos):
+			state = return_state
+			sfx.button()
+		elif BTN_EXIT_QUIT_RECT.has_point(pos):
+			_quit_app()
+		return
+
 	if state == State.DAILY_LOGIN:
 		if BTN_CLAIM_LOGIN_RECT.has_point(pos):
 			_claim_daily_login_bonus()
 		return
 
 	if state == State.TITLE:
+		if BTN_TITLE_EXIT_RECT.has_point(pos):
+			_request_exit_confirm()
+			return
 		if BTN_PLAY_RECT.has_point(pos):
 			if has_saved_run and _resume_saved_run():
 				return
@@ -2295,10 +2389,7 @@ func _on_press(pos: Vector2) -> void:
 			return
 		if BTN_NEXT_STAGE_RECT.has_point(pos):
 			if is_daily_mode:
-				is_daily_mode = false
-				state = State.TITLE
-				_init_demo_board()
-				sfx.button()
+				_return_to_title(false)
 			else:
 				state = State.PLAYING
 				stage_intro_timer = 1.8
@@ -2315,6 +2406,9 @@ func _on_press(pos: Vector2) -> void:
 			else:
 				_start_new_game()
 				stage_intro_timer = 1.9
+			return
+		if BTN_GAMEOVER_MENU_RECT.has_point(pos):
+			_return_to_title(false)
 			return
 		if BTN_SHARE_GAMEOVER_RECT.has_point(pos):
 			_share_result(false)
@@ -2347,6 +2441,10 @@ func _on_press(pos: Vector2) -> void:
 		elif BTN_PAUSE_RESTART_RECT.has_point(pos):
 			_start_new_game()
 			stage_intro_timer = 1.9
+		elif BTN_PAUSE_MENU_RECT.has_point(pos):
+			_return_to_title(not is_daily_mode)
+		elif BTN_PAUSE_EXIT_RECT.has_point(pos):
+			_request_exit_confirm()
 		elif BTN_PRIVACY_RECT.has_point(pos):
 			OS.shell_open(Monetization.PRIVACY_POLICY_URL)
 			sfx.button()
@@ -2603,6 +2701,14 @@ func _update_drag(pointer_pos: Vector2) -> void:
 func _process(delta: float) -> void:
 	_update_layout_offset()
 	time_elapsed += delta
+	if splash_active:
+		splash_t += delta
+		if not splash_chime_played and splash_t >= 0.30:
+			splash_chime_played = true
+			if sfx != null:
+				sfx.studio_chime()
+		if splash_t >= SPLASH_DUR:
+			splash_active = false
 	if shop_toast_timer > 0.0:
 		shop_toast_timer = maxf(0.0, shop_toast_timer - delta)
 	if tip_timer > 0.0:
@@ -3104,9 +3210,20 @@ func _draw() -> void:
 		State.IAP_CONFIRM:
 			_draw_shop_overlay()
 			_draw_iap_confirm_overlay()
+		State.EXIT_CONFIRM:
+			if return_state == State.PAUSED:
+				_draw_pause_overlay()
+			elif return_state == State.DAILY_LOGIN:
+				_draw_daily_login_overlay()
+			else:
+				_draw_title_overlay()
+			_draw_exit_confirm_overlay()
 
 	if monet.mock_ad_active:
 		_draw_mock_ad_overlay()
+
+	if splash_active:
+		_draw_studio_splash()
 
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
@@ -3127,10 +3244,15 @@ func _draw_hud() -> void:
 		var pill_col: Color = Color("FFD86B") if fever_active else (Color("7CF5FF") if combo >= 2 else Color("9EB0DC"))
 		var grace_txt: String = "  • HOLD" if (combo_grace > 0 and combo >= 2) else ""
 		var lbl: String = ("FEVER x2  •  COMBO x%d" % combo) if fever_active else ("COMBO x%d%s" % [combo, grace_txt])
-		var pw: float = font_bold.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 11).x + 24.0
+		var extra_w: float = 20.0 if fever_active else 0.0
+		var pw: float = font_bold.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 11).x + 24.0 + extra_w
 		var pr := Rect2(VIEW_W * 0.5 - pw * 0.5, 83.0, pw, 23.0)
 		_draw_box(pr, Color("3A280A") if fever_active else Color("141B30"), 12, pill_col, 2 if fever_active else 1)
-		_draw_text_shadow(pr.get_center(), lbl, 11, pill_col, true, 1.5)
+		if fever_active:
+			_draw_ui_icon("flame", Vector2(pr.position.x + 14.0, pr.get_center().y - 1.0), 19.0)
+			_draw_text_shadow(pr.get_center() + Vector2(8.0, 0.0), lbl, 11, pill_col, true, 1.5)
+		else:
+			_draw_text_shadow(pr.get_center(), lbl, 11, pill_col, true, 1.5)
 	elif state == State.PLAYING:
 		var mult_hint: String = "DRAG A BLOCK UP TO START" if first_move_guide else "Fuse + Clear = SUPERFUSE!"
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 95), mult_hint, 11, Color("97A9D8"), false)
@@ -3558,16 +3680,27 @@ func _draw_title_overlay() -> void:
 	_draw_modal_scrim()
 	_draw_box(Rect2(44, 186, 452, 540), Color(0.11, 0.13, 0.22, 0.97), 28, Color("3A4570"), 2)
 
-	var lx: float = VIEW_W * 0.5 - 40.0
-	var ly: float = 214.0
-	_draw_tile(Rect2(lx, ly, 36, 36), 0, 1)
-	_draw_tile(Rect2(lx + 44, ly, 36, 36), 3, 2)
-	_draw_tile(Rect2(lx, ly + 44, 36, 36), 2, 1, 1.0, 0.0, 1.0, 1.0, 0, 8, true)
-	_draw_tile(Rect2(lx + 44, ly + 44, 36, 36), 1, 3)
+	# Clean top-right Exit pill so players can exit cleanly from Title anytime
+	_draw_box(BTN_TITLE_EXIT_RECT, Color("242A44"), 11, Color("4A5785"), 1)
+	_draw_text_centered(BTN_TITLE_EXIT_RECT.get_center(), "EXIT", 11, Color("C2CEEE"))
 
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 330), "FUSEBLOCK", 44, Color.WHITE)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 362), "Clear lines  •  Fuse colors  •  Crack Ice  •  Novas", 13, Color("9DAAD4"), false)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 398), "BEST: %d  •  STG: %d  •  STREAK: %d  •  FREEZE: %d" % [best_score, best_stage, daily_streak, streak_freezes], 12, Color("FFE07D"))
+	# 3D Nano Banana FUSEBLOCK wordmark with subtle idle levitation
+	var bob_y: float = sin(time_elapsed * 2.1) * 2.2
+	var wm_rect := Rect2(VIEW_W * 0.5 - 186.0, 236.0 + bob_y, 372.0, 93.0)
+	if not _draw_ui_icon_rect("logo_wordmark", wm_rect):
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 290), "FUSEBLOCK", 44, Color.WHITE)
+
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 350), "Clear lines  •  Fuse colors  •  Crack Ice  •  Novas", 13, Color("9DAAD4"), false)
+
+	# Sleek 3-item Stats Bar with bespoke 3D icons (Crown, Flame, Freeze Shield)
+	var stat_bar := Rect2(74, 374, 392, 42)
+	_draw_box(stat_bar, Color("161B30"), 14, Color("323D66"), 1)
+	_draw_ui_icon("crown", Vector2(100, 395), 24.0)
+	_draw_text_left(Vector2(117, 400), "%d  (S%d)" % [best_score, best_stage], 12, Color("FFE48A"))
+	_draw_ui_icon("flame", Vector2(264, 395), 24.0)
+	_draw_text_left(Vector2(280, 400), "%d DAY%s" % [daily_streak, "" if daily_streak == 1 else "S"], 12, Color("FFB870"))
+	_draw_ui_icon("freeze", Vector2(394, 395), 24.0)
+	_draw_text_left(Vector2(410, 400), "%d/%d" % [streak_freezes, MAX_STREAK_FREEZES], 12, Color("8CEBFF"))
 
 	_draw_glossy_btn(BTN_PLAY_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
 	var play_lbl: String = ("CONTINUE  (STAGE %d)" % saved_run_stage) if has_saved_run else "PLAY"
@@ -3649,7 +3782,9 @@ func _draw_stage_clear_overlay() -> void:
 	var np := Rect2(86, 434, 368, 76)
 	_draw_box(np, Color("171D30"), 16, Color("FFD86B") if is_daily_mode else _stage_goal_color(), 2)
 	if is_daily_mode:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 458), "DAILY STREAK: %d DAY%s  •  FREEZES: %d/%d" % [daily_streak, "" if daily_streak == 1 else "S", streak_freezes, MAX_STREAK_FREEZES], 13, Color("FFE68A"))
+		_draw_ui_icon("flame", Vector2(np.position.x + 26.0, 458.0), 26.0)
+		_draw_ui_icon("freeze", Vector2(np.end.x - 26.0, 458.0), 26.0)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 458), "STREAK: %d DAY%s  •  FREEZES: %d/%d" % [daily_streak, "" if daily_streak == 1 else "S", streak_freezes, MAX_STREAK_FREEZES], 13, Color("FFE68A"))
 		var freeze_sub: String = "Streak Freeze saved your run!" if last_daily_freeze_used > 0 else ("New Streak Freeze earned!" if last_daily_freeze_earned else ("%d more daily win%s for next Freeze" % [maxi(1, 5 - days_toward_freeze), "" if (5 - days_toward_freeze) == 1 else "s"] if streak_freezes < MAX_STREAK_FREEZES else "Max Freezes ready — come back tomorrow!"))
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 486), freeze_sub, 13, Color("A8D8FF") if (last_daily_freeze_used > 0 or last_daily_freeze_earned) else Color("C2CEEE"), false)
 	else:
@@ -3695,7 +3830,7 @@ func _draw_game_over_overlay() -> void:
 		_draw_text_centered(Vector2(st["x"], stat_y), st["lbl"], 11, Color("8B97BD"), false)
 		_draw_text_centered(Vector2(st["x"], stat_y + 28), st["val"], 24, st["col"])
 
-	# Concrete unfinished-goal retention nudge (best delta / stage goal / daily streak / freeze progress)
+	# Concrete unfinished-goal retention nudge with matching 3D icon
 	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
 	var nudge_txt: String = GameData.build_unfinished_goal_prompt(
 		score, best_score, new_best_flag, is_daily_mode, daily_done,
@@ -3703,11 +3838,14 @@ func _draw_game_over_overlay() -> void:
 	)
 	var nudge_rect := Rect2(82, 480, 376, 36)
 	_draw_box(nudge_rect, Color("19233D"), 14, Color("5B79C9"), 1)
-	_draw_text_centered(nudge_rect.get_center(), nudge_txt, 12, Color("FFE68A"))
+	var nudge_icon: String = "freeze" if nudge_txt.contains("Freeze") or nudge_txt.contains("shielded") else ("flame" if nudge_txt.contains("Daily") else "crown")
+	_draw_ui_icon(nudge_icon, Vector2(nudge_rect.position.x + 22.0, nudge_rect.get_center().y), 22.0)
+	_draw_text_centered(nudge_rect.get_center() + Vector2(10.0, 0.0), nudge_txt, 11, Color("FFE68A"))
 
 	if not revived_this_run:
 		_draw_glossy_btn(BTN_REVIVE_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
-		_draw_text_shadow(BTN_REVIVE_RECT.get_center() + Vector2(0, -2.0), "REVIVE (CLEAR CENTER)  •  AD", 14, Color.WHITE, true, 1.5)
+		_draw_ui_icon("revive", Vector2(BTN_REVIVE_RECT.position.x + 28.0, BTN_REVIVE_RECT.get_center().y - 1.0), 34.0)
+		_draw_text_shadow(BTN_REVIVE_RECT.get_center() + Vector2(14.0, -2.0), "REVIVE (CLEAR CENTER) • AD", 13, Color.WHITE, true, 1.5)
 	else:
 		_draw_box(BTN_REVIVE_RECT, Color("1C2135"), 18, Color("2E3654"), 1)
 		_draw_text_centered(BTN_REVIVE_RECT.get_center(), "REVIVE USED THIS RUN", 14, Color("6B779B"))
@@ -3715,8 +3853,11 @@ func _draw_game_over_overlay() -> void:
 	_draw_glossy_btn(BTN_RETRY_RECT, Color("2385E6"), 18, 5.0, Color("A8D6FF"), 2)
 	_draw_text_shadow(BTN_RETRY_RECT.get_center() + Vector2(0, -2.0), "PLAY AGAIN", 20, Color.WHITE, true, 2.0)
 
+	_draw_glossy_btn(BTN_GAMEOVER_MENU_RECT, Color("283150"), 14, 3.5, Color("5C6EA8"), 1)
+	_draw_text_shadow(BTN_GAMEOVER_MENU_RECT.get_center() + Vector2(0, -1.5), "MAIN MENU", 13, Color("D8E2FF"), true, 1.2)
+
 	_draw_glossy_btn(BTN_SHARE_GAMEOVER_RECT, Color("2C3963"), 14, 3.5, Color("7CF5FF"), 1)
-	_draw_text_shadow(BTN_SHARE_GAMEOVER_RECT.get_center() + Vector2(0, -1.5), "SHARE SCORE", 14, Color("A8F7FF"), true, 1.5)
+	_draw_text_shadow(BTN_SHARE_GAMEOVER_RECT.get_center() + Vector2(0, -1.5), "SHARE SCORE", 13, Color("A8F7FF"), true, 1.2)
 
 	if shop_toast_timer > 0.01:
 		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 28.0
@@ -3725,8 +3866,8 @@ func _draw_game_over_overlay() -> void:
 
 func _draw_pause_overlay() -> void:
 	_draw_modal_scrim()
-	_draw_box(Rect2(66, 218, 408, 444), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 260), "PAUSED", 30, Color.WHITE)
+	_draw_box(Rect2(66, 202, 408, 480), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 242), "PAUSED", 30, Color.WHITE)
 
 	_draw_box(BTN_SFX_TOGGLE_RECT, Color("24383B") if not sfx.muted else Color("3B2330"), 14, Color("2ED8A3") if not sfx.muted else Color("FF788B"), 1)
 	_draw_text_centered(BTN_SFX_TOGGLE_RECT.get_center(), "SFX: ON" if not sfx.muted else "SFX: OFF", 12, Color.WHITE)
@@ -3750,11 +3891,17 @@ func _draw_pause_overlay() -> void:
 	_draw_box(BTN_PAUSE_SHOP_RECT, Color("2F2544"), 16, Color("FFB02E"), 2)
 	_draw_text_centered(BTN_PAUSE_SHOP_RECT.get_center(), "SHOP & BOARD THEMES", 16, Color("FFE68A"))
 
-	_draw_box(BTN_RESUME_RECT, Color("2ED8A3"), 16, Color("A4FFE1"), 2)
-	_draw_text_centered(BTN_RESUME_RECT.get_center(), "RESUME", 20, Color("0F241D"))
+	_draw_glossy_btn(BTN_RESUME_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
+	_draw_text_shadow(BTN_RESUME_RECT.get_center() + Vector2(0, -1.5), "RESUME", 19, Color.WHITE, true, 1.5)
 
 	_draw_box(BTN_PAUSE_RESTART_RECT, Color("2A3150"), 14, Color("4A5785"), 1)
-	_draw_text_centered(BTN_PAUSE_RESTART_RECT.get_center(), "RESTART RUN", 15, Color("D2DCFF"))
+	_draw_text_centered(BTN_PAUSE_RESTART_RECT.get_center(), "RESTART", 14, Color("D2DCFF"))
+
+	_draw_box(BTN_PAUSE_MENU_RECT, Color("233052"), 14, Color("5D78BF"), 1)
+	_draw_text_centered(BTN_PAUSE_MENU_RECT.get_center(), "MAIN MENU", 14, Color("B5D2FF"))
+
+	_draw_box(BTN_PAUSE_EXIT_RECT, Color("3A2230"), 14, Color("8C485B"), 1)
+	_draw_text_centered(BTN_PAUSE_EXIT_RECT.get_center(), "EXIT GAME", 14, Color("FFB5C2"))
 
 	_draw_text_centered(BTN_PRIVACY_RECT.get_center(), "Veltro Games  •  Privacy Policy  •  v1.0.0", 11, Color("8492BC"), false)
 
@@ -3868,14 +4015,14 @@ func _draw_shop_overlay() -> void:
 		_draw_text_shadow(BTN_SHOP_GOTO_PACKS.get_center() + Vector2(10.0, -2.0), "NEED MORE COINS?  →  COIN PACKS", 13, Color("FFF4C2"), true, 1.5)
 	else:
 		_draw_text_left(Vector2(56, 244), "STORE PACKS  (GOOGLE PLAY BILLING)", 11, Color("8F9EC9"), false)
-		var pack_icons: Array[String] = ["crown", "chest", "coin", "coin"]
+		var pack_icons: Array[String] = ["noads", "chest", "coin", "coins_pile"]
 		for i in range(Monetization.PRODUCTS.size()):
 			var prod: Dictionary = Monetization.PRODUCTS[i]
 			var pr: Rect2 = _shop_product_rect(i)
 			var is_owned: bool = (prod["id"] == "remove_ads" and monet.remove_ads) or (prod["id"] == "starter_pack" and monet.starter_pack_owned)
 			var acc: Color = prod["accent"]
 			_draw_box(pr, Color("171D32"), 18, Color("2ED8A3") if is_owned else acc, 2)
-			_draw_ui_icon(pack_icons[mini(i, pack_icons.size() - 1)], Vector2(pr.position.x + 34.0, pr.get_center().y), 44.0)
+			_draw_ui_icon(pack_icons[mini(i, pack_icons.size() - 1)], Vector2(pr.position.x + 34.0, pr.get_center().y), 46.0)
 			_draw_text_left(Vector2(pr.position.x + 64, pr.position.y + 33), prod["title"], 17, Color.WHITE)
 			_draw_text_left(Vector2(pr.position.x + 64, pr.position.y + 57), prod["subtitle"], 11, Color("A5B4DD"), false)
 			var p_btn := Rect2(pr.position.x + pr.size.x - 98, pr.position.y + 20, 84, 42)
@@ -3905,6 +4052,19 @@ func _draw_iap_confirm_overlay() -> void:
 	_draw_box(BTN_IAP_CANCEL_RECT, Color("2A3150"), 16, Color("4A5785"), 1)
 	_draw_text_centered(BTN_IAP_CANCEL_RECT.get_center(), "CANCEL", 16, Color("D2DCFF"))
 
+func _draw_exit_confirm_overlay() -> void:
+	_draw_modal_scrim()
+	_draw_box(Rect2(72, 308, 396, 306), Color(0.10, 0.12, 0.21, 0.99), 28, Color("5A6BA3"), 2)
+	_draw_ui_icon("veltro_mark", Vector2(VIEW_W * 0.5, 358), 52.0)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 408), "LEAVE FUSEBLOCK?", 24, Color.WHITE)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 440), "Your run and progress are safely saved.", 13, Color("A5B4DD"), false)
+
+	_draw_glossy_btn(BTN_EXIT_STAY_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
+	_draw_text_shadow(BTN_EXIT_STAY_RECT.get_center() + Vector2(0, -1.5), "STAY & PLAY", 18, Color.WHITE, true, 1.5)
+
+	_draw_glossy_btn(BTN_EXIT_QUIT_RECT, Color("8C2F47"), 16, 4.0, Color("FF8CA3"), 1)
+	_draw_text_shadow(BTN_EXIT_QUIT_RECT.get_center() + Vector2(0, -1.5), "EXIT GAME", 16, Color("FFE4EA"), true, 1.2)
+
 func _draw_mock_ad_overlay() -> void:
 	_draw_modal_scrim()
 	var card := Rect2(76, 360, 388, 200)
@@ -3915,3 +4075,115 @@ func _draw_mock_ad_overlay() -> void:
 	_draw_box(Rect2(114, 476, 312, 16), Color("0B0E1A"), 8)
 	_draw_box(Rect2(116, 478, maxf(12.0, 308.0 * ratio), 12), Color("2ED8A3"), 6)
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 522), "Granting reward...", 13, Color("7CFFCD"), false)
+
+func _ease_out_cubic(x: float) -> float:
+	var c: float = clampf(x, 0.0, 1.0)
+	var inv: float = 1.0 - c
+	return 1.0 - inv * inv * inv
+
+func _ease_out_back(x: float) -> float:
+	var c: float = clampf(x, 0.0, 1.0)
+	var c1: float = 1.15
+	var c3: float = c1 + 1.0
+	return 1.0 + c3 * pow(c - 1.0, 3.0) + c1 * pow(c - 1.0, 2.0)
+
+func _ease_in_out_cubic(x: float) -> float:
+	var c: float = clampf(x, 0.0, 1.0)
+	return 4.0 * c * c * c if c < 0.5 else 1.0 - pow(-2.0 * c + 2.0, 3.0) * 0.5
+
+func _draw_studio_splash() -> void:
+	# Seamless handoff from project.godot's #0F131F boot_splash into a refined prismatic studio reveal.
+	var fade_out_k: float = _ease_in_out_cubic((splash_t - 1.45) / 0.50)
+	var master_a: float = clampf(1.0 - fade_out_k, 0.0, 1.0)
+	if master_a <= 0.005:
+		return
+
+	# Full-viewport obsidian backdrop matching veltro_logo_512.png corner pixel exactly
+	var bg_col := Color(0.0588, 0.0745, 0.1216, master_a)
+	draw_rect(Rect2(-layout_offset, viewport_sz), bg_col, true)
+
+	var center := Vector2(VIEW_W * 0.5, VIEW_H * 0.44)
+	var emerge_k: float = _ease_out_cubic(splash_t / 0.46)
+	var spring_k: float = _ease_out_back(splash_t / 0.62)
+	var exit_push: float = 1.0 + fade_out_k * 0.045
+	var float_y: float = (1.0 - emerge_k) * 16.0 + sin(splash_t * 2.5) * 2.4
+
+	# Twin signature cyan (left) & warm amber-gold (right) ambient breathing halos
+	var halo_k: float = _ease_out_cubic((splash_t - 0.04) / 0.65)
+	var orbit_x: float = sin(splash_t * 1.8) * 6.0
+	var cyan_c: Vector2 = center + Vector2(-46.0 + orbit_x, -6.0)
+	var gold_c: Vector2 = center + Vector2(46.0 - orbit_x, -6.0)
+	for step_i in range(4):
+		var frac: float = float(step_i + 1) / 4.0
+		var r_h: float = lerpf(42.0, 148.0, frac) * (0.85 + 0.15 * halo_k)
+		var a_h: float = (1.0 - frac * 0.78) * 0.085 * halo_k * master_a
+		draw_circle(cyan_c, r_h, Color(0.28, 0.88, 0.98, a_h))
+		draw_circle(gold_c, r_h, Color(1.0, 0.72, 0.28, a_h))
+
+	# Expanding crystalline halo ring synced with emblem emergence
+	if splash_t >= 0.16 and splash_t <= 1.20:
+		var rk: float = _ease_out_cubic((splash_t - 0.16) / 0.95)
+		var ring_r: float = lerpf(36.0, 168.0, rk)
+		var ring_a: float = sin(rk * PI) * 0.34 * master_a
+		draw_arc(center, ring_r, PI * 0.5, PI * 1.5, 28, Color(0.45, 0.92, 1.0, ring_a), 2.0)
+		draw_arc(center, ring_r, -PI * 0.5, PI * 0.5, 28, Color(1.0, 0.80, 0.38, ring_a), 2.0)
+
+	# Crystal V Studio Emblem with organic spring settle + soft glow
+	var logo_sz: float = 190.0 * lerpf(0.82, 1.0, spring_k) * exit_push
+	var logo_c: Vector2 = center + Vector2(0.0, float_y)
+	_draw_ui_icon("veltro_mark", logo_c, logo_sz, Color(1.0, 1.0, 1.0, emerge_k * master_a))
+
+	# Star-apex ignition flare on the white 4-point star nested in the V (t = 0.32..1.35)
+	if splash_t >= 0.30:
+		var star_c: Vector2 = logo_c + Vector2(0.0, -logo_sz * 0.18)
+		var sk: float = clampf((splash_t - 0.30) / 0.85, 0.0, 1.0)
+		var flare_env: float = sin(sk * PI)
+		var glint_r: float = lerpf(8.0, 34.0, flare_env) * exit_push
+		var glint_rot: float = sk * 0.42
+		if flare_env > 0.02:
+			draw_circle(star_c, glint_r * 0.75, Color(0.88, 0.97, 1.0, flare_env * 0.24 * master_a))
+			_draw_star(star_c, glint_r, glint_r * 0.20, 4, glint_rot, Color(1.0, 1.0, 1.0, flare_env * 0.88 * master_a))
+
+		# Delicate cyan & gold crystalline motes rising gently from the V
+		for m in splash_motes:
+			var mt: float = splash_t - float(m["delay"])
+			if mt <= 0.0 or mt > 1.15:
+				continue
+			var mk: float = mt / 1.15
+			var drag_k: float = _ease_out_cubic(mk)
+			var mp := star_c + Vector2(float(m["ox"]), float(m["oy"])) + Vector2(float(m["vx"]), float(m["vy"])) * drag_k
+			var ma: float = sin(mk * PI) * 0.82 * master_a
+			var mc: Color = m["col"]
+			draw_circle(mp, float(m["sz"]) * (1.0 - mk * 0.35), Color(mc.r, mc.g, mc.b, ma))
+
+	# Expanding cyan-to-gold hairline rule + tracked "VELTRO GAMES" typography
+	if splash_t >= 0.36:
+		var tk: float = _ease_out_cubic((splash_t - 0.36) / 0.56)
+		var half_line: float = 68.0 * tk
+		var rule_y: float = center.y + 114.0
+		if half_line > 1.0:
+			draw_line(Vector2(VIEW_W * 0.5 - half_line, rule_y), Vector2(VIEW_W * 0.5, rule_y), Color(0.42, 0.90, 1.0, 0.72 * tk * master_a), 2.0)
+			draw_line(Vector2(VIEW_W * 0.5, rule_y), Vector2(VIEW_W * 0.5 + half_line, rule_y), Color(1.0, 0.78, 0.36, 0.72 * tk * master_a), 2.0)
+
+		var title_str: String = "VELTRO GAMES"
+		var tracking: float = lerpf(1.0, 5.2, tk)
+		var f_sz: int = 20
+		var total_w: float = 0.0
+		var char_ws: Array[float] = []
+		for i in range(title_str.length()):
+			var ch: String = title_str.substr(i, 1)
+			var cw: float = font_bold.get_string_size(ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f_sz).x
+			char_ws.append(cw)
+			total_w += cw + (tracking if i < title_str.length() - 1 else 0.0)
+		var cur_x: float = VIEW_W * 0.5 - total_w * 0.5
+		var text_y: float = rule_y + 34.0 + (1.0 - tk) * 9.0
+		var txt_col := Color(0.95, 0.97, 1.0, tk * master_a)
+		for i in range(title_str.length()):
+			var ch: String = title_str.substr(i, 1)
+			draw_string(font_bold, Vector2(cur_x, text_y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, f_sz, txt_col)
+			cur_x += char_ws[i] + tracking
+
+		var sub_k: float = _ease_out_cubic((splash_t - 0.62) / 0.42)
+		if sub_k > 0.01:
+			_draw_text_centered(Vector2(VIEW_W * 0.5, rule_y + 58.0), "P R E S E N T S", 10, Color(0.62, 0.70, 0.88, sub_k * 0.85 * master_a), false)
+

@@ -37,6 +37,7 @@ var _s_btn: AudioStreamWAV
 var _s_ice: AudioStreamWAV
 var _s_chest: AudioStreamWAV
 var _s_tick: AudioStreamWAV
+var _s_studio_chime: AudioStreamWAV
 var _s_fuse_tiers: Array[AudioStreamWAV] = []
 var _s_clear_notes: Array[AudioStreamWAV] = []
 
@@ -163,6 +164,8 @@ func _build_sounds() -> void:
 	var pentatonic: Array[float] = [293.66, 349.23, 392.00, 466.16, 523.25, 587.33, 698.46, 783.99, 932.33]
 	for f in pentatonic:
 		_s_clear_notes.append(_make_velvet_note(f, 0.34))
+	# Delicate Bb major 9th crystalline chime for the Veltro Games animated studio intro
+	_s_studio_chime = _make_arpeggio([466.16, 587.33, 698.46, 1046.50, 932.33], 0.068)
 
 func vibrate(duration_ms: int = 18) -> void:
 	if not haptics_enabled:
@@ -263,6 +266,9 @@ func hammer() -> void:
 
 func game_over() -> void:
 	_play(_s_gameover, 1.0, -8.0)
+
+func studio_chime() -> void:
+	_play(_s_studio_chime, 1.0, -9.5)
 
 func _normalize_and_wav(samples: PackedFloat32Array, target_peak: float = 0.88) -> AudioStreamWAV:
 	var peak: float = 0.0001
