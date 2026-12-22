@@ -296,6 +296,21 @@ static func evaluate_daily_streak_completion(
 		"freeze_earned": earned,
 	}
 
+static func evaluate_login_streak(prev_date: String, today_date: String, cur_streak: int) -> Dictionary:
+	# Real calendar login streak: increments only on consecutive days (delta == 1), resets to Day 1 if a day is missed!
+	if prev_date == today_date and prev_date != "":
+		return {
+			"claimable": false,
+			"login_streak": clampi(cur_streak, 1, 7),
+			"was_reset": false,
+		}
+	var gap: int = date_key_delta_days(prev_date, today_date)
+	if prev_date == "" or cur_streak <= 0:
+		return { "claimable": true, "login_streak": 1, "was_reset": false }
+	if gap == 1:
+		return { "claimable": true, "login_streak": (cur_streak % 7) + 1, "was_reset": false }
+	return { "claimable": true, "login_streak": 1, "was_reset": true }
+
 static func build_unfinished_goal_prompt(
 	score: int,
 	best_score: int,

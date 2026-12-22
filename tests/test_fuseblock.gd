@@ -383,6 +383,172 @@ func _run_tests(main: Node) -> void:
 	main.monet.privacy_options_required = false
 	main.monet.admob_available = false
 
+	# 9. Regression Tests for All 5 QA Bugs (Save Isolation, Daily Replay, Restart & Next-Stage Stuck)
+	print("\n[9] QA Bug Regression Suite (Bugs 1-5)")
+	# Bug 1: Buying power-up & equipping theme from Main-Menu Shop must NOT delete saved classic run
+	main._start_new_game()
+	main.score = 777
+	main.stage = 3
+	main.coins = 300
+	main._save_classic_run()
+	main._return_to_title(false)
+	assert_eq(main.has_saved_run, true, "classic run saved before opening Main-Menu Shop")
+	main.return_state = main.State.TITLE
+	main.state = main.State.SHOP
+	main.shop_tab = 0
+	var smashes_before: int = main.smash_count
+	main._on_shop_press(main._shop_powerup_btn1_rect(0).get_center()) # Buy +1 Smash from Main-Menu Shop
+	assert_eq(main.smash_count, smashes_before + 1, "Main-Menu Shop power-up buy succeeded")
+	main._on_shop_press(main._shop_theme_rect(0).get_center()) # Equip Midnight theme from Main-Menu Shop
+	assert_eq(main.has_saved_run, true, "Bug 1: Main-Menu Shop buy/equip did not clear has_saved_run")
+	assert_eq(main._resume_saved_run(), true, "Bug 1: saved classic run resumes intact after Main-Menu Shop")
+	assert_eq(main.score, 777, "Bug 1: saved classic score=777 intact after Shop")
+	assert_eq(main.stage, 3, "Bug 1: saved classic stage=3 intact after Shop")
+
+	# Bug 2 & 3: Finishing & losing Daily Challenge must NOT delete classic run; replaying finished Daily pays 0 coins / 0 Smash
+	main._return_to_title(true)
+	main.daily_completed_date = ""
+	main.daily_streak = 0
+	main._start_daily_challenge(true)
+	var coins_before_d1: int = main.coins
+	var smash_before_d1: int = main.smash_count
+	main._complete_stage()
+	assert_eq(main.coins, coins_before_d1 + 45, "first Daily completion today grants +45 coins")
+	assert_eq(main.smash_count, smash_before_d1 + 1, "first Daily completion today grants +1 Smash")
+	assert_eq(main.has_saved_run, true, "Bug 2a: finishing Daily did not delete saved classic run")
+	assert_eq(SaveManager.has_active_classic_run(SaveManager.load_config(main.SAVE_PATH)), true, "Bug 2a: [run] still active on disk after Daily finish")
+
+	# Replay same-day Daily -> 0 coins, 0 Smash!
+	main._start_daily_challenge(true)
+	var coins_before_d2: int = main.coins
+	var smash_before_d2: int = main.smash_count
+	main._complete_stage()
+	assert_eq(main.coins, coins_before_d2, "Bug 3: replaying finished Daily grants 0 repeat coins")
+	assert_eq(main.smash_count, smash_before_d2, "Bug 3: replaying finished Daily grants 0 repeat Smash")
+	assert_eq(main.last_daily_replay, true, "Bug 3: marks replay state cleanly")
+
+	# Losing a Daily must NOT delete saved classic run!
+	main._start_daily_challenge(true)
+	for y in range(8):
+		for x in range(8):
+			main._set_cell(x, y, (x + y) % 5, 1)
+	main.smash_count = 0
+	main.bomb_count = 0
+	main.shuffle_count = 0
+	main._update_tray_fit()
+	main._check_game_over()
+	assert_eq(main.state, main.State.GAME_OVER, "Daily loss reaches GAME_OVER")
+	assert_eq(SaveManager.has_active_classic_run(SaveManager.load_config(main.SAVE_PATH)), true, "Bug 2b: losing Daily did not delete saved classic [run]")
+
+	# Bug 4: Restart during Daily restarts Daily (after confirmation) & keeps classic [run] intact
+	main._start_daily_challenge(true)
+	main.state = main.State.PAUSED
+	main._on_press(main.BTN_PAUSE_RESTART_RECT.get_center())
+	assert_eq(main.state, main.State.CONFIRM_RESET, "Restart opens CONFIRM_RESET modal")
+	assert_eq(main.pending_reset_kind, "restart_daily", "Bug 4: Pause Restart in Daily targets restart_daily")
+	main._on_press(main.BTN_RESET_CONFIRM_RECT.get_center())
+	assert_eq(main.is_daily_mode, true, "Bug 4: confirming Restart in Daily keeps Daily mode")
+	assert_eq(main.state, main.State.PLAYING, "Bug 4: Daily restarted cleanly into PLAYING")
+	assert_eq(main._resume_saved_run(), true, "Bug 4: saved classic run still resumes intact")
+	assert_eq(main.score, 777, "Bug 4: saved classic score still 777")
+
+	# Bug 5: Clicking PLAY STAGE N on STAGE_CLEAR with no valid moves & 0 power-ups triggers GAME_OVER instead of soft-locking
+	main._start_new_game()
+	main.smash_count = 0
+	main.bomb_count = 0
+	main.shuffle_count = 0
+	main._complete_stage()
+	assert_eq(main.state, main.State.STAGE_CLEAR, "entered STAGE_CLEAR")
+	for y in range(8):
+		for x in range(8):
+			main._set_cell(x, y, (x + y) % 5, 1)
+	main._on_press(main.BTN_NEXT_STAGE_RECT.get_center())
+	assert_eq(main.state, main.State.GAME_OVER, "Bug 5: Next Stage on blocked board with 0 power-ups triggers GAME_OVER")
+
+	# 10. Mechanics, Playability & Usability Upgrades
+	print("\n[10] Deterministic Daily, Stage 5, Login Streak, Undo, Snap & UI")
+	# Deterministic Daily Challenge: two fresh runs produce identical board & tray
+	main._start_daily_challenge(true)
+	var d_snap1_grid: String = str(main._serialize_grid())
+	var d_snap1_tray: String = str(main._serialize_tray())
+	var d_snap1_goal: String = main.stage_goal_kind
+	main._start_daily_challenge(true)
+	assert_eq(str(main._serialize_grid()), d_snap1_grid, "Daily board is 100% deterministic across runs")
+	assert_eq(str(main._serialize_tray()), d_snap1_tray, "Daily tray pieces & colors are 100% deterministic")
+	assert_eq(main.stage_goal_kind, d_snap1_goal, "Daily goal is 100% deterministic")
+
+	# Daily mid-run auto-save persists across return to Title / resume
+	main.score = 333
+	main.run_turns = 4
+	main._save_daily_run()
+	main._return_to_title(false)
+	assert_eq(main.has_saved_daily, true, "has_saved_daily active after Daily auto-save")
+	main._start_daily_challenge(false)
+	assert_eq(main.score, 333, "Daily resume restores saved score=333")
+	assert_eq(main.run_turns, 4, "Daily resume restores saved turns=4")
+
+	# Stage 5 eased (first Nova is NOT a Challenge Stage; Stage 10 is first Challenge Stage)
+	main._start_new_game()
+	main._setup_stage(5, false)
+	assert_eq(main.stage_goal_kind, "nova", "Stage 5 introduces first Nova goal")
+	assert_eq(main.is_challenge_stage, false, "Stage 5 is NOT stacked with Challenge Stage ice storm")
+	main._setup_stage(10, false)
+	assert_eq(main.is_challenge_stage, true, "Stage 10 starts 2x Challenge Stages")
+
+	# Real Login Streak resets after missed day
+	var ls_next: Dictionary = GameData.evaluate_login_streak("2026-12-21", "2026-12-22", 3)
+	assert_eq(ls_next["login_streak"], 4, "consecutive daily login increments 3 -> 4")
+	assert_eq(ls_next["was_reset"], false, "consecutive login not reset")
+	var ls_same: Dictionary = GameData.evaluate_login_streak("2026-12-22", "2026-12-22", 4)
+	assert_eq(ls_same["claimable"], false, "same-day login not claimable twice")
+	var ls_miss: Dictionary = GameData.evaluate_login_streak("2026-12-19", "2026-12-22", 5)
+	assert_eq(ls_miss["login_streak"], 1, "missed login days reset login_streak to Day 1")
+	assert_eq(ls_miss["was_reset"], true, "missed login sets was_reset=true")
+
+	# 1 Undo per run via rewarded ad
+	main._start_new_game()
+	var pre_score: int = main.score
+	var pre_grid_str: String = str(main._serialize_grid())
+	main._commit_move(0, Vector2i(4, 2))
+	assert_eq(main.can_undo(), true, "can_undo() is true after first move")
+	assert_true(main.score > pre_score, "move increased score before undo")
+	main.monet.show_rewarded("undo_move", "UNDO LAST MOVE")
+	main.monet.finish_active_ad()
+	assert_eq(main.score, pre_score, "Undo restored pre-move score")
+	assert_eq(str(main._serialize_grid()), pre_grid_str, "Undo restored pre-move grid")
+	assert_eq(main.undo_used_this_run, true, "Undo marked used for this run")
+	assert_eq(main.can_undo(), false, "only 1 Undo allowed per run")
+
+	# Dynamic drag lift & forgiving magnetic snap
+	assert_true(main.compute_drag_lift(5, true) < main.compute_drag_lift(1, true), "taller 5-row piece lifts higher than 1-row piece on touch")
+	assert_eq(main.compute_drag_lift(3, false), 0.0, "mouse drag uses 0 lift")
+	var g_snap: Array = main._create_empty_grid()
+	g_snap[3][4] = main._make_tile_dict(0, 1) # block (4,3)
+	var snap_res: Dictionary = main.find_best_snap_anchor(g_snap, [Vector2i(0, 0)], 3.6, 3.05) # rounds to occupied (4,3), 0.6 cells from valid (3,3)
+	assert_eq(snap_res["valid"], true, "magnetic snap rescues drop slightly off from valid adjacent cell")
+	assert_eq(snap_res["anchor"], Vector2i(3, 3), "magnetic snap locks onto nearest valid cell (3,3)")
+
+	# Progressive HUD, 48px+ targets, New Run confirmation & How To Play screen
+	main._start_new_game()
+	assert_eq(main._is_bounty_unlocked(), false, "Stage 1 hides Bounty for cleaner onboarding HUD")
+	assert_eq(main._is_charge_unlocked(), false, "Stage 1 hides Coin Charge for cleaner onboarding HUD")
+	main.stage = 2
+	assert_eq(main._is_bounty_unlocked(), true, "Stage 2 unlocks Bounty HUD")
+	assert_eq(main._is_charge_unlocked(), false, "Stage 2 still keeps Coin Charge tucked away")
+	main.stage = 3
+	assert_eq(main._is_charge_unlocked(), true, "Stage 3 unlocks Coin Charge HUD")
+	assert_true(main.BTN_TITLE_EXIT_RECT.size.y >= 48.0, "Title EXIT button meets >=48px touch height")
+	assert_true(main.BTN_PRIVACY_RECT.size.y >= 48.0, "Privacy Policy button meets >=48px touch height")
+	main._return_to_title(true)
+	main._on_press(main.BTN_NEW_FROM_TITLE_RECT.get_center())
+	assert_eq(main.state, main.State.CONFIRM_RESET, "Title NEW RUN requires confirmation before wiping saved run")
+	main._on_press(main.BTN_RESET_CANCEL_RECT.get_center())
+	assert_eq(main.state, main.State.TITLE, "cancelling NEW RUN returns to TITLE with saved run intact")
+	main._on_press(main.BTN_TITLE_HELP_RECT.get_center())
+	assert_eq(main.state, main.State.HOW_TO_PLAY, "HOW TO PLAY button opens visual guide")
+	main._on_press(main.BTN_HOWTO_CLOSE_RECT.get_center())
+	assert_eq(main.state, main.State.TITLE, "GOT IT closes HOW TO PLAY cleanly")
+
 	# Clean up test save file
 	if FileAccess.file_exists(main.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.SAVE_PATH))
