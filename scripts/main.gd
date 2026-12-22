@@ -585,6 +585,8 @@ func _request_exit_confirm() -> void:
 
 func _quit_app() -> void:
 	_persist_current_state()
+	if analytics != null:
+		analytics.flush()
 	# Stop BGM players cleanly so audio never lingers during Android Activity exit
 	if sfx != null:
 		sfx.set_music_enabled(false)
@@ -594,6 +596,8 @@ func _quit_app() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 		_persist_current_state()
+		if analytics != null:
+			analytics.flush()
 	elif what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_quit_app()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:

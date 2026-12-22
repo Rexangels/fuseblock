@@ -583,6 +583,19 @@ func _run_tests(main: Node) -> void:
 	main._process(0.05)
 	assert_eq(main._ice_shader_layer.visible, false, "Board shader layers hide cleanly behind modals")
 
+	# Sentry Remote Analytics & Error Monitoring Envelope Verification
+	var parsed_dsn: Dictionary = Analytics.parse_dsn(Analytics.SENTRY_DSN)
+	assert_eq(parsed_dsn.get("project_id", ""), "4512646453067856", "Sentry DSN parses FuseBlock project_id")
+	assert_true(str(parsed_dsn.get("envelope_url", "")).ends_with("/api/4512646453067856/envelope/"), "Sentry envelope_url targets EU ingest endpoint")
+	assert_eq(main.analytics.remote_enabled, false, "Sentry remote network calls auto-disabled in headless CI/tests")
+	assert_true(main.analytics.anon_id.begins_with("anon_"), "Sentry uses zero-PII anonymous install ID")
+	var log_env: String = main.analytics.build_logs_envelope([{ "timestamp": 1766424600.0, "level": "info", "severity_number": 9, "trace_id": main.analytics.session_trace_id, "body": "stage_complete", "attributes": { "stage": { "value": 3, "type": "integer" } } }])
+	assert_true(log_env.contains("application/vnd.sentry.items.log+json"), "Sentry logs envelope uses v2 structured log content_type")
+	assert_true(log_env.contains("\"stage_complete\""), "Sentry logs envelope carries gameplay event body")
+	var err_env: String = main.analytics.build_error_envelope("test diagnostic error", { "stage": 5 })
+	assert_true(err_env.contains("\"type\":\"event\""), "Sentry error envelope builds valid event item")
+	assert_true(err_env.contains("\"breadcrumbs\""), "Sentry error envelope attaches gameplay breadcrumb trail")
+
 	# Clean up test save file
 	if FileAccess.file_exists(main.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.SAVE_PATH))
