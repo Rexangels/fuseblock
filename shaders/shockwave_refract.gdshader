@@ -7,7 +7,7 @@ shader_type canvas_item;
 //   COLOR.b = chromatic prism split (0.0 .. 1.0; higher on Color Nova)
 //   COLOR.a = overall alpha/fade (0.0 .. 1.0)
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 
 void fragment() {
 	float progress = COLOR.r;
@@ -22,7 +22,8 @@ void fragment() {
 
 	float diff = dist - ring_r;
 	// Smooth bell-shaped wave profile strictly localized to the expanding shockwave ring
-	float wave = exp(-pow(diff / max(thickness, 0.01), 2.0));
+	float offset = diff / max(thickness, 0.01);
+	float wave = exp(-offset * offset);
 	float edge_guard = 1.0 - smoothstep(0.43, 0.50, dist);
 	float mask = wave * edge_guard * fade;
 

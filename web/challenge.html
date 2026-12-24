@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>FuseBlock • Play the challenge</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;color:white;background:radial-gradient(circle at 50% 20%,#43327e,#0d1230 68%);font:17px/1.5 system-ui;text-align:center}main{max-width:450px;padding:32px 24px}img{width:112px;border-radius:26px}h1{letter-spacing:-2px;font-size:40px;margin:10px 0}strong{font-size:50px;color:#ffda79;display:block}small{letter-spacing:3px;font-weight:bold;color:#71f6d4}p{color:#c3cfec}a{color:#c3cfec}.btn{display:block;background:#71f6d4;padding:16px;margin:16px auto;color:#101637;font-weight:800;text-decoration:none;border-radius:18px}.alt{background:#28345f;color:white}footer{font-size:14px;margin-top:30px}
+</style>
+<main><img src="/icon.png" alt="FuseBlock"><h1>FuseBlock</h1><small id="mode">COLOR MERGE PUZZLE</small>
+<strong id="points"></strong><p id="copy">Fuse colors, clear lines and trigger a Rainbow Nova.</p>
+<a class="btn" id="open" href="fuseblock://challenge">Open FuseBlock</a>
+<a class="btn alt" id="store" href="https://play.google.com/store/apps/details?id=com.veltrogames.fuseblock">Get it on Google Play</a>
+<footer>During closed testing, only enrolled testers can install. If an in-app browser blocks the game, open this page in your browser.<br><a href="/privacy.html">Privacy</a> · Veltro Games</footer></main>
+<script>
+const q=new URLSearchParams(location.search), clean=new URLSearchParams();
+const valid=(key,rule)=>{const v=q.get(key)||'';if(rule.test(v))clean.set(key,v);return clean.get(key)};
+const source=valid('utm_source',/^(player|tiktok|youtube|instagram)$/);
+const campaign=valid('utm_campaign',/^[a-z0-9_-]{1,40}$/);
+const ref=valid('ref',/^[a-f0-9]{16}$/);
+const score=valid('score',/^[0-9]{1,10}$/);
+const day=valid('day',/^\d{4}-\d{2}-\d{2}$/);
+clean.set('utm_medium',source==='player'?'share':'social');
+if(ref&&score){
+ document.getElementById('mode').textContent=day&&campaign==='daily'?'DAILY  /  '+day:'CLASSIC';
+ document.getElementById('points').textContent=Number(score).toLocaleString();
+ document.getElementById('copy').textContent=day?'Can you beat this score? Daily boards change at local midnight.':'Can you beat this score in Classic?';
+}
+document.getElementById('open').href='fuseblock://challenge?'+clean;
+const play=new URL(document.getElementById('store').href);
+play.searchParams.set('referrer',clean.toString());
+for(const key of ['utm_source','utm_campaign']) if(clean.has(key)) play.searchParams.set(key,clean.get(key));
+document.getElementById('store').href=play;
+</script></html>

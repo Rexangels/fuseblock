@@ -596,9 +596,496 @@ func _run_tests(main: Node) -> void:
 	assert_true(err_env.contains("\"type\":\"event\""), "Sentry error envelope builds valid event item")
 	assert_true(err_env.contains("\"breadcrumbs\""), "Sentry error envelope attaches gameplay breadcrumb trail")
 
+	_test_phase_one(main)
+	_test_phase_two(main)
+	_test_phase_three(main)
+	_test_phase_four(main)
+	_test_phase_five(main)
+	_test_phase_six(main)
+
 	# Clean up test save file
 	if FileAccess.file_exists(main.SAVE_PATH):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(main.SAVE_PATH))
 
 	print("\n=== Test Summary: %d passed, %d failed ===" % [passed, failed])
 	quit(0 if failed == 0 else 1)
+
+func _test_phase_one(main) -> void:
+	print("\n[11] Placement, fair deals, Shuffle and first line")
+	main._start_new_game()
+	var shape: Array[Vector2i] = [Vector2i(1, 1), Vector2i(2, 1), Vector2i(3, 1), Vector2i(4, 1), Vector2i(5, 1)]
+	main.grid = main._create_empty_grid()
+	main._set_cell(0, 0, 2)
+	main._set_cell(0, 1, 1)
+	assert_true(main._evaluate_move(shape, 2, false).fuses.is_empty(), "Diagonal matches and different neighbors do not fuse")
+	assert_true(main._evaluate_move(shape, 2, true).fuses.is_empty(), "A five-cell piece cannot make its own Star")
+	assert_true(main.grid[1][1] != null and main.grid[1][5] != null, "Standalone shape stays on board")
+	var join := [Vector2i(6, 1)]
+	var preview: Dictionary = main._evaluate_move(join, 2, false)
+	assert_true(main.grid[1][6] == null, "Preview leaves board intact")
+	assert_eq(preview.fuses.size(), 1, "One matching drop joins the existing shape")
+	assert_eq(main._evaluate_move(join, 2, true).fuses, preview.fuses, "Preview matches committed fusion")
+	assert_eq(preview.fuses[0].new_tier, 3, "Connected mega fusion gives a Star")
+	main.grid = main._create_empty_grid()
+	main._set_cell(0, 0, 2)
+	var pair := [Vector2i(1, 0), Vector2i(2, 0)]
+	assert_eq(main._evaluate_move(pair, 2, false).fuses[0].new_tier, 2, "One existing gem and a pair give a Diamond")
+	var domino: Array[Vector2i] = [Vector2i.ZERO, Vector2i.RIGHT]
+
+	main.stage = 25
+	for y in range(8):
+		for x in range(8):
+			main._set_cell(x, y, (x + y) % 5)
+	main.grid[7][7] = null
+	for slot in range(3):
+		main.tray = [null, null, null]
+		main.tray[slot] = {"cells": domino, "bounds": Vector2i(2, 1), "color": 2, "can_fit": false, "scale": 1.0}
+		main._ensure_playable_deal()
+		assert_eq(main.tray[slot].cells, [Vector2i.ZERO], "Fallback uses the sole available slot %d" % slot)
+		main.shuffle_count = 2
+		main._use_shuffle()
+		assert_true(main.tray.count(null) == 2 and main.tray[slot] != null, "Shuffle preserves spent slots %d" % slot)
+		assert_true(main._has_any_playable_move() and main.tray[slot].bounds == Vector2i.ONE, "Shuffle fits a single hole %d" % slot)
+		assert_eq(main.shuffle_count, 1, "Shuffle consumes exactly one charge")
+	main._set_cell(7, 7, 0)
+	main._update_tray_fit()
+	main.smash_count = 0
+	main.bomb_count = 0
+	main._use_shuffle()
+	assert_eq(main.shuffle_count, 1, "Full board does not spend Shuffle")
+	assert_true(not main._has_any_powerup(), "Shuffle alone cannot rescue a completely full board")
+	main.grid[7][7] = null
+	main.is_daily_mode = true
+	main.daily_rng.seed = 123
+	main._refill_tray()
+	var daily: Array = main._serialize_tray()
+	main.daily_rng.seed = 123
+	main._refill_tray()
+	assert_eq(main._serialize_tray(), daily, "Tight Daily deals reproduce with the same seed")
+	assert_true(main._has_any_playable_move(), "Fresh deal fits a single remaining hole")
+	main.tray[1] = null
+	main.shuffle_count = 1
+	var before_shuffle: Array = main._serialize_tray()
+	var before_rng: int = main.daily_rng.state
+	main._use_shuffle()
+	assert_true(main.tray[1] == null and main._has_any_playable_move(), "Two-slot Shuffle keeps its playable replacement")
+	assert_true(main._perform_undo(), "Daily Shuffle can be undone")
+	assert_eq(main.daily_rng.state, before_rng, "Undo restores Daily piece sequence")
+	assert_eq(main._serialize_tray(), before_shuffle, "Undo restores partial tray")
+	assert_eq(main.shuffle_count, 1, "Undo restores Shuffle charge")
+
+	main._start_new_game()
+	main.grid = main._create_empty_grid()
+	main._set_cell(0, 0, 1, 2)
+	main.tray = [null, {"cells": domino, "bounds": Vector2i(2, 1), "color": 2, "can_fit": true, "scale": 1.0}, null]
+	main._setup_stage(4, false)
+	assert_eq(main.stage_goal_target, 1, "First line stage has a single goal")
+	assert_eq(main.grid[0][0].tier, 2, "Line setup preserves existing special gems")
+	assert_eq(main.tray.count(null), 2, "Line setup preserves partial tray")
+	var solution := Vector2i(-1, -1)
+	for y in range(8):
+		for x in range(8):
+			if main._can_place(main.grid, domino, x, y):
+				var cells := [Vector2i(x, y), Vector2i(x + 1, y)]
+				if main._evaluate_move(cells, 2, false).lines_count > 0:
+					solution = Vector2i(x, y)
+	assert_true(solution.x >= 0, "Stage 4 offers a real line clear")
+	if solution.x >= 0:
+		main._commit_move(1, solution)
+		assert_eq(main.stage, 5, "Completing the line advances to Stage 5")
+		var saved: Array = main._serialize_tray()
+		assert_true(main._resume_saved_run(), "Stage transition is resumable")
+		assert_eq(main._serialize_tray(), saved, "Last-piece stage clear saves the next deal")
+	main._setup_stage(9, false)
+	assert_eq(main.stage_goal_target, 3, "Later line targets stay unchanged")
+	main.stage = 4
+	main.stage_goal_target = 2
+	main.stage_goal_prog = 0
+	main._save_classic_run()
+	main._resume_saved_run()
+	assert_eq(main.stage_goal_target, 1, "Legacy Stage 4 saves get the new first line goal")
+	main.stage_goal_target = 2
+	main.stage_goal_prog = 1
+	main._save_classic_run()
+	main._resume_saved_run()
+	assert_eq(main.stage_goal_target - main.stage_goal_prog, 1, "Legacy partial progress has one remaining line")
+
+func _test_phase_two(main) -> void:
+	print("\n[12] Chains, pairs, Fever and Hold")
+	main._start_new_game()
+	main.grid = main._create_empty_grid()
+	var drop := [Vector2i(3, 3)]
+	for pair in [[2, 2, "CROSS BLAST"], [2, 3, "PRISM BURST"], [3, 3, "RAINBOW NOVA"]]:
+		main.grid = main._create_empty_grid()
+		main._set_cell(2, 3, 1, pair[0])
+		main._set_cell(4, 3, 1, pair[1])
+		main._set_cell(3, 7, 2)
+		main._set_cell(0, 0, 1)
+		main._set_cell(1, 0, 4)
+		main._set_cell(7, 7, 3)
+		var board: Array = main._serialize_grid()
+		var preview: Dictionary = main._evaluate_move(drop, 1, false)
+		assert_eq(main._serialize_grid(), board, "Special pair preview leaves board intact")
+		assert_eq(preview.chain.pairs.get(drop[0]), pair[2], "Fusion activates " + pair[2])
+		assert_eq(preview.cleared_cells.has(Vector2i(3, 7)), pair[2] != "PRISM BURST", "Cross and rainbow reach far column")
+		assert_eq(preview.cleared_cells.has(Vector2i(1, 0)), pair[2] != "CROSS BLAST", "Prism blasts distant same-color neighbors")
+		assert_eq(preview.cleared_cells.has(Vector2i(7, 7)), pair[2] == "RAINBOW NOVA", "Only rainbow reaches isolated other colors")
+		assert_eq(main._evaluate_move(drop, 1, true).cleared_cells, preview.cleared_cells, "Pair preview matches actual clear")
+	main.grid = main._create_empty_grid()
+	for i in range(4):
+		main._set_cell(i, i, i, 2)
+	var wave = main.Reaction.new()
+	wave.resolve(main.grid, [Vector2i.ZERO, Vector2i.ZERO], false)
+	assert_eq(wave.depth, 4, "Diagonal blasts propagate four waves")
+	assert_eq(wave.diamonds.size(), 4, "Overlapping hits do not double count")
+	assert_eq(main._reaction_score(100, wave), 175, "Four waves grant a 1.75x multiplier")
+	main.fever_charge = 5
+	main._advance_fever(1, wave)
+	assert_eq(main.fever_moves, 5, "Six charge starts five Fever placements")
+	assert_eq(main._reaction_score(100, wave), 350, "Fever doubles chain score")
+	main.grid = main._create_empty_grid()
+	main._set_cell(2, 3, 3, 2)
+	main._set_cell(1, 3, 3)
+	var wild: Dictionary = main._evaluate_move(drop, 0, false)
+	assert_eq(wild.color, 3, "First Fever drop adopts neighboring color")
+	assert_eq(wild.fuses.size(), 1, "Wildcard can trigger a fusion")
+	for i in range(3):
+		main._advance_fever(1, wave)
+	assert_eq(main.fever_moves, 4, "Only two Fever extensions per activation")
+	assert_eq(main._evaluate_move(drop, 0, false).color, 0, "Extending Fever cannot repeat wildcard")
+	for i in range(4):
+		main._advance_fever(0, main.Reaction.new())
+	assert_true(not main.fever_active and main.fever_charge == 0, "Quiet placements expire Fever cleanly")
+	main._set_cell(2, 5, 4)
+	var pulse = main.Reaction.new()
+	pulse.resolve(main.grid, [Vector2i(2, 3)], true)
+	assert_true(pulse.hits.has(Vector2i(2, 5)), "Fever Diamonds gain extra reach")
+	main._set_cell(2, 4, 4, 3)
+	main._set_cell(7, 7, 4)
+	main._set_cell(6, 7, 0)
+	main.power_mode = main.PowerMode.SMASH
+	main.smash_count = 1
+	main._use_powerup_at(2, 3)
+	assert_true(main.grid[7][6] == null and main.total_novas == 1, "Smash triggers mixed-color neighboring pair")
+
+	main._start_new_game()
+	main.splash_active = false
+	main.fever_moves = 3
+	main.fever_extensions = 1
+	var original: Array = main._serialize_tray()
+	main._on_press(main._slot_rect(3).get_center())
+	assert_true(main.hold_selecting, "Tap Hold enters selection")
+	main._on_press(main._slot_rect(0).get_center())
+	assert_eq(main._serialize_piece(main.held_piece), original[0], "Tap stores selected piece")
+	assert_true(not main._hold(1), "Second swap blocked on same tray")
+	assert_true(main.run_turns == 0 and main.fever_moves == 3, "Hold consumes neither turn nor Fever")
+	main._use_shuffle()
+	assert_true(main.hold_used, "Shuffle cannot refresh Hold")
+	main._resume_saved_run()
+	assert_true(main.hold_used and main.fever_moves == 3 and main.fever_extensions == 1, "Classic restores Hold lock and Fever")
+	assert_eq(main._serialize_piece(main.held_piece), original[0], "Classic preserves held piece")
+	main.tray = [null, null, null]
+	main._refill_tray()
+	assert_true(not main.hold_used, "New tray unlocks Hold")
+	var before: Array = main._serialize_tray()
+	main._on_press(main._slot_rect(2).get_center())
+	main._on_release(main._slot_rect(3).get_center())
+	assert_eq(main._serialize_tray()[2], original[0], "Drag swaps the reserve back")
+	assert_eq(main._serialize_piece(main.held_piece), before[2], "Drag stores outgoing piece")
+	assert_true(main._perform_undo(), "Reserve swap supports Undo")
+	assert_true(not main.hold_used and main._serialize_tray() == before, "Undo restores tray and unlock")
+	main._start_daily_challenge(true)
+	assert_true(main.held_piece == null and not main.fever_active, "Daily starts with separate reserve and Fever")
+	var rng_before: int = main.daily_rng.state
+	main._hold(1)
+	var daily_tray: Array = main._serialize_tray()
+	assert_true(main._perform_undo(), "Undo first Daily deposit")
+	assert_eq(main.daily_rng.state, rng_before, "Daily Hold undo restores generator")
+	main._hold(1)
+	assert_eq(main._serialize_tray(), daily_tray, "Daily replacement is deterministic")
+	main._resume_saved_daily()
+	assert_true(main.held_piece != null and main.hold_used, "Daily restores reserve and lock")
+	main._start_new_game()
+	main.grid = main._create_empty_grid()
+	for y in range(8):
+		for x in range(8):
+			main._set_cell(x, y, 1)
+	main.grid[0][0] = null
+	main.tray = [main.tray[0], main.tray[0].duplicate(true), null]
+	main._update_tray_fit()
+	var untouched = main._serialize_tray()[1]
+	main.smash_count = 0
+	main.bomb_count = 0
+	main.shuffle_count = 0
+	main._check_game_over()
+	assert_eq(main.state, main.State.PLAYING, "Available Hold prevents premature game over")
+	assert_true(main._hold(0) and main._has_any_playable_move(), "Hold rescues a blocked tray")
+	assert_eq(main._serialize_tray()[1], untouched, "Emergency replacement stays in the selected slot")
+	main.hold_used = false
+	assert_true(not main._hold(0), "Cannot swap away last live move for blocked reserve")
+
+	main._start_new_game()
+	main.grid = main._create_empty_grid()
+	main._set_cell(3, 3, 1, 2)
+	main._set_cell(3, 4, 2, 3, 0, true)
+	main._set_cell(0, 0, 2)
+	main.smash_count = 1
+	main.power_mode = main.PowerMode.SMASH
+	main._use_powerup_at(3, 3)
+	assert_true(main.grid[4][3] != null and not main.grid[4][3].ice, "Secondary Smash wave only cracks ice")
+	assert_true(main.grid[0][0] != null and main.total_novas == 0, "Shielded Star cannot detonate")
+	main.grid = main._create_empty_grid()
+	for x in range(7):
+		main._set_cell(x, 0, x % 5)
+	main._set_cell(2, 0, 1, 3)
+	main._set_cell(2, 1, 0, 3)
+	main._set_cell(5, 5, 4, 1, 3)
+	var clear: Dictionary = main._evaluate_move([Vector2i(7, 0)], 3, false)
+	assert_eq(clear.chain.pairs.size(), 1, "Line activates adjacent Stars once")
+	assert_eq(clear.nova_sources.size(), 2, "Each detonated Star counts once")
+	assert_eq(clear.defused_count, 1, "Preview counts remote timer")
+	assert_eq(main._evaluate_move([Vector2i(7, 0)], 3, true).defused_count, 1, "Remote timer credited once")
+	main._restore_extras({"fever_active": true})
+	assert_eq(main.fever_moves, 5, "Legacy active Fever resumes with five moves")
+	main._restore_extras({})
+	assert_true(not main.fever_active and main.held_piece == null, "Legacy saves without extras start clean")
+
+func _test_phase_three(main) -> void:
+	print("\n[13] Practice, accessibility, previews and safe touch mapping")
+	main._return_to_title(false)
+	main.last_login_date = ""
+	main.login_streak = 0
+	main._check_daily_login_bonus()
+	assert_eq(main.state, main.State.TITLE, "Login gift never blocks Play")
+	var balance: int = main.coins
+	main._on_press(main.HOME_REWARD.get_center())
+	main._on_press(main.HOME_REWARD.get_center())
+	assert_eq(main.coins, balance + 25, "Home gift can be claimed only once")
+	main.has_saved_run = false
+	main.tutorial_done = false
+	main._on_press(main.BTN_PLAY_RECT.get_center())
+	assert_eq(main.state, main.State.PRACTICE, "New Classic players get interactive lessons")
+	var previous: Array = main._serialize_grid()
+	var saved_score: int = main.score
+	main._on_press(main.practice.SOURCE.get_center())
+	main._on_release(Vector2(55, 300))
+	assert_true(main.practice.wrong and not main.practice.solved, "Incorrect drop allows another try")
+	main._on_press(main.practice.target_box(main).get_center())
+	assert_eq(main.practice.result.fuses[0].new_tier, 2, "Tap alternative creates Diamond")
+	main._on_press(main.practice.NEXT.get_center())
+	for idx in [1, 2]:
+		main._on_press(main.practice.SOURCE.get_center())
+		main._on_move(main.practice.target_box(main).get_center())
+		main._on_release(main.practice.target_box(main).get_center())
+		assert_true(main.practice.solved, "Practice drag solves lesson %d" % (idx + 1))
+		if idx == 1:
+			assert_eq(main.practice.result.lines_count, 1, "Practice row clears")
+			assert_eq(main.practice.result.zap_sources.size(), 1, "Practice row detonates Diamond")
+			main._on_press(main.practice.NEXT.get_center())
+	assert_eq(main.practice.result.nova_sources.size(), 1, "Last practice lesson triggers Nova")
+	assert_eq(main._serialize_grid(), previous, "Practice leaves live board untouched")
+	assert_eq(main.score, saved_score, "Practice has no score side effects")
+	main._on_press(main.practice.NEXT.get_center())
+	assert_true(main.state == main.State.PLAYING and main.tutorial_done and not main.first_move_guide, "Practice opens Classic without a repeated guide")
+	var grid: Array = main._serialize_grid()
+	var tray: Array = main._serialize_tray()
+	main._on_press(main.BTN_PAUSE_RECT.get_center() - Vector2(0, main._hud_lift()))
+	main._on_press(main.BTN_PAUSE_HOWTO_RECT.get_center())
+	main._on_press(main.REPLAY.get_center())
+	main._on_press(main.practice.SKIP.get_center())
+	assert_eq(main.state, main.State.PAUSED, "Practice from Pause returns safely")
+	assert_true(main._serialize_grid() == grid and main._serialize_tray() == tray, "Replay preserves run and tray")
+	main._on_press(main.BTN_PAUSE_MENU_RECT.get_center())
+	main._on_press(main.HOME_SETTINGS.get_center())
+	assert_eq(main.state, main.State.SETTINGS, "Settings accessible from home")
+	main.reduced_motion = false
+	main._on_press(main.REDUCE_MOTION.get_center())
+	var cfg := SaveManager.load_config(main.SAVE_PATH)
+	assert_true(cfg.get_value("settings", "reduced_motion", false) and cfg.get_value("settings", "tutorial_done", false), "Motion and lesson preferences persist")
+	main.shake_mag = 10.0
+	main._process(0.01)
+	assert_eq(main.current_shake, Vector2.ZERO, "Reduced motion suppresses screen shake")
+	main._on_press(main.BTN_RESUME_RECT.get_center())
+	main._on_press(main.BTN_PLAY_RECT.get_center())
+	assert_true(main.state == main.State.PLAYING and main._serialize_grid() == grid, "Settings and Continue keep Classic progress")
+	var safe := Rect2(16, 72, 508, 840)
+	main._fit_safe_area(safe)
+	for local in [Vector2.ZERO, Vector2(539,959), main._cell_center(0, 0), main._slot_rect(3).get_center()]:
+		var screen: Vector2 = main.layout_offset + local * main.layout_scale
+		assert_true(safe.has_point(screen) and main._to_game_pos(screen).is_equal_approx(local), "Inset layout round trip " + str(local))
+	main._fit_safe_area(Rect2(0, 0, 540, 1200))
+	assert_true(main._slot_rect(3).end.y + main.layout_offset.y <= 1200, "Tall screen keeps reserve in bounds")
+	var touch := InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.index = 2
+	touch.position = main.layout_offset + main._slot_rect(0).get_center()
+	main._input(touch)
+	assert_eq(main.dragging_slot, 0, "Native touch starts a drag")
+	touch.index = 3
+	touch.position = main.layout_offset + main._slot_rect(1).get_center()
+	main._input(touch)
+	assert_eq(main.dragging_slot, 0, "Second finger cannot steal drag")
+	touch.index = 2
+	touch.pressed = false
+	touch.canceled = true
+	main._input(touch)
+	assert_true(main.dragging_slot == -1 and main.run_turns == 0, "Interrupted touch cancels without spending a turn")
+	main._update_layout_offset(true)
+	main._on_press(main._slot_rect(0).get_center())
+	var target: Vector2 = main._cell_center(4, 2) + Vector2(29.5, -main.compute_drag_lift(1, DisplayServer.is_touchscreen_available()))
+	main._on_move(target)
+	var points: int = main.preview.points
+	assert_true(main.drag_valid and points > 0 and main._serialize_grid() == grid, "Score preview leaves the board intact")
+	var before: int = main.score
+	main._on_release(target)
+	assert_eq(main.score - before, points, "Actual move matches displayed score")
+	for i in range(3):
+		assert_true(main._shop_powerup_btn1_rect(i).size.y >= 48 and not main._shop_powerup_btn1_rect(i).intersects(main._shop_powerup_btn3_rect(i)), "Shop touch targets are separated")
+
+func _test_phase_four(main) -> void:
+	print("[14] Player progression")
+	var p = main.Progression.new()
+	var sunday := "2023-12-31"
+	var monday := "2024-01-01"
+	p.restore(null,sunday)
+	assert_eq(p.level(),1,"Older profiles start at level one")
+	assert_eq(p.record({"moves":1,"fusions":1,"lines":1},sunday),23,"First fusion awards badge plus move XP")
+	assert_eq(p.record({"fusions":1},sunday),2,"No duplicate badge XP")
+	assert_true(p.claim(0,0,sunday).is_empty(),"Incomplete mission cannot pay")
+	p.record({"moves":200,"tiles":800},sunday)
+	var old: Dictionary = p.snapshot()
+	assert_true(not p.claim(0,0,sunday).is_empty(),"Daily mission pays")
+	assert_true(p.claim(0,0,sunday).is_empty(),"Duplicate claim blocked")
+	assert_true(not p.claim(1,0,sunday).is_empty(),"Weekly challenge pays separately")
+	p.restore(old,sunday)
+	assert_eq(p.ready_count(),2,"Deep snapshot restores unclaimed objectives")
+	p.refresh(monday)
+	assert_eq(p.ready_count(),0,"Monday at year boundary resets both periods")
+	p.record({"moves":200,"tiles":800},monday)
+	p.claim(1,0,monday)
+	p.refresh("2024-01-02")
+	assert_true(p.mission(1,0).claimed and p.mission(0,0).count == 0,"Tuesday preserves weekly claims only")
+	for lv in [2,5,10,20,30,50,101]:
+		p.xp = p.threshold(lv)-1
+		assert_eq(p.level(),lv-1,"XP below mastery boundary")
+		p.xp += 1
+		assert_eq(p.level(),lv,"XP at mastery boundary")
+	var day := GameData.get_today_key()
+	main.progress.restore({},day)
+	main._start_new_game()
+	main._commit_move(0,Vector2i(0,0))
+	assert_eq(main.progress.totals.moves,1,"Placement tracked")
+	assert_true(main.run_xp > 0,"Placement grants run XP")
+	assert_true(main._perform_undo(),"Undo progression move")
+	assert_eq(main.progress.xp,0,"Undo restores XP")
+	assert_true(main.progress.totals.is_empty(),"Undo restores lifetime stats")
+	main._record_progress({"moves":100,"tiles":400})
+	var earned: int = main.run_xp
+	main._return_to_title(true)
+	main._on_press(main.ProgressUI.HOME.get_center())
+	assert_eq(main.state,main.State.PROGRESS,"Home opens progress")
+	var coins_before: int = main.coins
+	main._on_press(Vector2(430,506))
+	main._on_press(Vector2(430,506))
+	assert_eq(main.coins,coins_before+3,"Claim adds coins only once")
+	main.progress.restore({},day)
+	main._load_save()
+	assert_eq(main.progress.xp,earned+20,"Claim XP persists")
+	assert_true(main.progress.mission(0,0).claimed,"Claim flag persists")
+	assert_true(main._resume_saved_run(),"Claim preserves Classic")
+	assert_eq(main.run_xp,earned,"Run XP persists separately")
+	main._complete_stage()
+	assert_eq(main.progress.totals.stages,1,"Classic completion tracked")
+	main.daily_completed_date = ""
+	main._start_daily_challenge()
+	main._complete_stage()
+	var first: int = main.progress.xp
+	main._start_daily_challenge()
+	main._complete_stage()
+	assert_eq(main.progress.xp,first,"Daily replay cannot repeat win XP")
+	assert_eq(main.progress.totals.daily_wins,1,"Daily wins count once per date")
+
+func _test_phase_five(g) -> void:
+	print("[15] Animation scheduling, quality and playback")
+	g._start_new_game()
+	g.reduced_motion = false
+	g.motion.configure(3,false)
+	g._process(0.016)
+	assert_true(g.motion.glints.material != null,"Board surface shader ready")
+	var calls := []
+	g.motion.later(0.2,calls.append.bind(2))
+	g.motion.later(0.1,calls.append.bind(1))
+	g.motion.later(0.2,calls.append.bind(3))
+	g._process(0.09)
+	assert_true(calls.is_empty(),"No early reaction impacts")
+	g._process(0.13)
+	assert_eq(calls,[1,2,3],"Order survives missed frames")
+	g.motion.later(0.04,calls.append.bind(4))
+	g._reset_visuals()
+	g._process(0.12)
+	assert_eq(calls,[1,2,3],"Cleared events cannot leak into new runs")
+	g.motion.configure(1,false)
+	g._spawn_nova_burst(Vector2(260,340),[Vector2(10,10),Vector2(20,20),Vector2(30,30),Vector2(40,40),Vector2(50,50)],2)
+	assert_eq(g.lightning_arcs.size(),4,"Low mode caps simultaneous arcs")
+	assert_true(g.refract_waves.is_empty(),"Low mode skips screen reads")
+	g._spawn_burst(Vector2.ZERO,Color.WHITE,999)
+	assert_eq(g.particles.size(),52,"Low mode enforces particle cap")
+	for i in 15:
+		g._process(0.08)
+	assert_eq(g.particles.size(),0,"Particles return to pool")
+	assert_true(g.motion.pool.size() >= 52,"Pool retains recycled particles")
+	var available: int = g.motion.pool.size()
+	g._spawn_burst(Vector2.ZERO,Color.WHITE,2)
+	assert_true(g.motion.pool.size() < available,"Burst reuses particles")
+	g._reset_visuals()
+	g.reduced_motion = true
+	g._process(0.016)
+	g._spawn_bomb_blast(Vector2.ZERO)
+	g._spawn_burst(Vector2.ZERO,Color.WHITE,16)
+	assert_true(g.vfx_bursts.is_empty() and g.particles.is_empty(),"Quiet mode skips effect allocation")
+	assert_true(not g.motion.glints.visible,"Quiet mode disables moving reflections")
+	g.reduced_motion = false
+	g.motion.configure(0,false)
+	for i in 65:
+		g.motion.sample(0.034)
+	assert_true(g.motion.quality < 2,"Auto scales down at sustained low FPS")
+	for i in 610:
+		g.motion.sample(1.0/60.0)
+	assert_eq(g.motion.quality,2,"Auto recovers after stable play")
+	g.state = g.State.SETTINGS
+	g._on_press(g.motion.SETTING.get_center())
+	var config := ConfigFile.new()
+	config.load(g.SAVE_PATH)
+	assert_eq(config.get_value("settings","graphics",0),1,"Graphics choice persists")
+
+func _test_phase_six(g) -> void:
+	var path := "user://test-growth-only.cfg"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var tracker = preload("res://scripts/growth.gd").new()
+	var logger = g.analytics
+	tracker.setup(logger,false,path)
+	var query: String = tracker.query(true,48650,"0123456789abcdef")
+	tracker.accept(query,true)
+	assert_eq(tracker.pending.score,48650,"Daily target transferred from referrer")
+	assert_eq(tracker.pending.day,GameData.get_today_key(),"Daily date transferred")
+	assert_eq(tracker.pending.invite,"0123456789abcdef","Share token preserved")
+	tracker.accept("utm_source=instagram&utm_campaign=video4",true)
+	assert_eq(tracker.config.get_value("install","source"),"player","First-touch install source is immutable")
+	tracker.pending = {}
+	tracker.accept("utm_source=tiktok&utm_campaign=launch",false)
+	assert_true(tracker.pending.is_empty(),"Social campaign cannot force daily play")
+	var invalid: Dictionary = tracker.parse("ref=unknown&score=-1&day=fake&utm_source=unknown&utm_campaign=%3Cscript%3E")
+	assert_true(invalid.invite == "" and invalid.score == 0 and invalid.day == "" and invalid.campaign == "" and invalid.source == "other","Reject invalid link fields")
+	tracker.config.set_value("install","day","2026-02-28")
+	tracker.played({"moves":1,"fusions":1},false,"2026-02-28")
+	var before: int = logger.event_count
+	tracker.setup(logger,true,path)
+	tracker.played({"moves":1,"fusions":1},true,"2026-02-28")
+	assert_eq(logger.event_count,before,"First actions and active day survive relaunch")
+	for age in [1,7,30]:
+		var day := Time.get_date_string_from_unix_time(Time.get_unix_time_from_datetime_string("2026-02-28T00:00:00")+age*86400)
+		tracker.played({"moves":1},false,day)
+		var metric: Dictionary = logger.recent_events.back()
+		assert_true(metric.event == "active_day" and metric.data.age_days == age,"Exact cohort return day %d" % age)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

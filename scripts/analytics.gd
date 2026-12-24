@@ -14,9 +14,9 @@ const FLUSH_INTERVAL_SEC: float = 12.0
 
 # Public Sentry Client DSN for Veltro Games -> FuseBlock (EU/DE ingest)
 const SENTRY_DSN: String = "https://b5f4bd371b43db248413c48c6ee1e365@o4512646419775488.ingest.de.sentry.io/4512646453067856"
-const SENTRY_RELEASE: String = "fuseblock@1.0.0"
+const SENTRY_RELEASE: String = "fuseblock@1.1.1"
 const SENTRY_SDK_NAME: String = "fuseblock.godot"
-const SENTRY_SDK_VERSION: String = "1.0.0"
+const SENTRY_SDK_VERSION: String = "1.1.0"
 
 const IMMEDIATE_FLUSH_EVENTS: PackedStringArray = [
 	"session_ready",
@@ -61,7 +61,7 @@ func _ready() -> void:
 	_http.request_completed.connect(_on_http_completed)
 	add_child(_http)
 
-	track("session_start", { "os": OS.get_name(), "version": "1.0.0" })
+	track("session_start", { "os": OS.get_name(), "version": "1.1.1" })
 
 func _process(delta: float) -> void:
 	if not remote_enabled or _pending_logs.is_empty():

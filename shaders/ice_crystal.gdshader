@@ -8,6 +8,7 @@ shader_type canvas_item;
 //   COLOR.a = tile alpha (0..1)
 
 uniform float u_time = 0.0;
+uniform bool fine_crystals = true;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -43,10 +44,12 @@ float rounded_box_sdf(vec2 p, vec2 half_sz, float rad) {
 	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - rad;
 }
 
+varying vec4 tile_params;
+void vertex() { tile_params = COLOR; }
 void fragment() {
-	float seed = COLOR.r;
-	float flash = COLOR.g;
-	float tile_alpha = COLOR.a;
+	float seed = tile_params.r;
+	float flash = tile_params.g;
+	float tile_alpha = tile_params.a;
 
 	// Sample baked base frost texture for organic rim framing
 	vec4 base_tex = texture(TEXTURE, UV);
@@ -70,8 +73,11 @@ void fragment() {
 	float crack_edge = 1.0 - smoothstep(0.015, 0.085, vor.y);
 
 	// Secondary fine frost micro-facets
-	vec2 vor2 = voronoi_crystal(UV * 8.2 + vec2(seed * 11.7, -seed * 5.3));
-	float micro_vein = 1.0 - smoothstep(0.01, 0.06, vor2.y);
+	float micro_vein = 0.0;
+	if (fine_crystals) {
+		vec2 vor2 = voronoi_crystal(UV * 8.2 + vec2(seed * 11.7, -seed * 5.3));
+		micro_vein = 1.0 - smoothstep(0.01, 0.06, vor2.y);
+	}
 
 	// Sweeping crystalline light refraction band across facets
 	float sweep_phase = fract(u_time * 0.34 + seed * 1.37);

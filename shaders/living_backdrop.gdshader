@@ -9,6 +9,7 @@ uniform vec4 u_orb_a : source_color = vec4(0.45, 0.36, 0.95, 0.22);
 uniform vec4 u_orb_b : source_color = vec4(0.16, 0.72, 0.88, 0.18);
 uniform vec4 u_fever_col : source_color = vec4(1.0, 0.72, 0.28, 1.0);
 uniform float u_fever = 0.0;
+uniform float u_impact = 0.0;
 
 void fragment() {
 	vec2 uv = UV;
@@ -32,7 +33,9 @@ void fragment() {
 	float wave1 = sin(uv.x * 4.5 + t * 1.15 + sin(uv.y * 3.2 - t * 0.6) * 0.9);
 	float wave2 = cos(uv.x * 3.1 - t * 0.85 + uv.y * 2.8);
 	float aurora = smoothstep(0.15, 0.95, (wave1 * 0.5 + wave2 * 0.5) * 0.5 + 0.5);
-	float band = exp(-pow((uv.y - 0.42 - 0.06 * sin(uv.x * 3.5 + t)) * 3.6, 2.0));
+	float band_d = (uv.y - 0.42 - 0.06 * sin(uv.x * 3.5 + t)) * 3.6;
+	float band = exp(-band_d * band_d);
+	col += u_impact * mix(u_orb_a.rgb, u_orb_b.rgb, uv.x) * (g1 + g2) * 0.14;
 	col += mix(u_orb_a.rgb, u_orb_b.rgb, uv.x) * (aurora * band * 0.12);
 
 	// Subtle Fever Mode golden-warm radiant edge pulse

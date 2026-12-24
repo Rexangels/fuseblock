@@ -8,6 +8,8 @@ uniform float u_turbulence = 0.016;
 uniform float u_chroma = 0.012;
 uniform float u_intensity = 1.22;
 
+varying vec4 tint;
+void vertex() { tint = COLOR; }
 void fragment() {
 	vec2 centered = UV - vec2(0.5);
 	float r = length(centered);
@@ -29,7 +31,7 @@ void fragment() {
 	vec3 rgb = vec3(cr, cg_a.g, cb) * u_intensity;
 	// Circular vignette fade so edges never show hard quad seams
 	float soft_edge = 1.0 - smoothstep(0.42, 0.50, r);
-	float a = cg_a.a * soft_edge * COLOR.a;
+	float a = cg_a.a * soft_edge * tint.a;
 
-	COLOR = vec4(rgb * COLOR.rgb, a);
+	COLOR = vec4(rgb * tint.rgb, a);
 }

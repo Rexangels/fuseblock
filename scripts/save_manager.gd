@@ -23,6 +23,11 @@ static func write_atomic(cfg: ConfigFile, save_path: String, tmp_path: String) -
 	return cfg.save(save_path)
 
 static func apply_profile_to_cfg(cfg: ConfigFile, profile: Dictionary) -> void:
+	for key in ["stage_ratings","tried_worlds","trial_world","trial_left"]:
+		if profile.has(key):
+			cfg.set_value("economy",key,profile[key])
+	if profile.has("progression"):
+		cfg.set_value("progression", "data", profile.progression)
 	cfg.set_value("stats", "best_score", int(profile.get("best_score", 0)))
 	cfg.set_value("stats", "best_stage", int(profile.get("best_stage", 1)))
 	cfg.set_value("stats", "session_count", int(profile.get("session_count", 0)))
@@ -41,6 +46,9 @@ static func apply_profile_to_cfg(cfg: ConfigFile, profile: Dictionary) -> void:
 	cfg.set_value("retention", "days_toward_freeze", int(profile.get("days_toward_freeze", 0)))
 	cfg.set_value("monet", "remove_ads", bool(profile.get("remove_ads", false)))
 	cfg.set_value("monet", "starter_pack_owned", bool(profile.get("starter_pack_owned", false)))
+	cfg.set_value("settings", "tutorial_done", bool(profile.get("tutorial_done", false)))
+	cfg.set_value("settings","graphics",int(profile.get("graphics",0)))
+	cfg.set_value("settings", "reduced_motion", bool(profile.get("reduced_motion", false)))
 	cfg.set_value("settings", "muted", bool(profile.get("muted", false)))
 	cfg.set_value("settings", "music", bool(profile.get("music", true)))
 	cfg.set_value("settings", "haptics", bool(profile.get("haptics", true)))

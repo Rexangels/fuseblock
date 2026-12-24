@@ -122,9 +122,11 @@
       Gameplay progress — including high scores, best stage, unlocked board themes, coin balance, daily streaks, preferences, and your active board state — is stored locally on your device.
     </p>
 
+    <p>We measure first launches, tutorial progress, gameplay milestones, return days and sharing using a random installation ID and session IDs. Sentry may process these events with the game version, platform, timestamps and campaign tags. Google Play Install Referrer can tell the app which link led to installation. A local file records analytics events. These identifiers are pseudonymous and may link activity over time.</p>
+    <p>Sharing is optional. A shared card or link can include your score, game statistics, challenge date and a random invitation code. The code can associate link opens and installs with a share. The game opens Android’s share chooser without reading your contacts or identifying the chosen recipient. Anyone with the link can forward it. The recipient’s browser and hosting provider process the link when opened.</p>
     <h2>3. Third-Party Services (Ads, Billing &amp; Diagnostics)</h2>
     <p>
-      To support and improve FuseBlock, the Android app integrates trusted third-party services. These providers may process device identifiers (such as the Android Advertising ID), anonymous gameplay/crash diagnostics, and purchase verification tokens under their own privacy policies:
+      To support and improve FuseBlock, the Android app integrates trusted third-party services. These providers may process device identifiers (such as the Android Advertising ID), pseudonymous gameplay/crash diagnostics, and purchase verification tokens under their own privacy policies:
     </p>
     <ul>
       <li>
@@ -136,7 +138,7 @@
         <a href="https://payments.google.com/payments/apis-secure/get_legal_document?ldo=0&amp;ldt=privacynotice" target="_blank" rel="noopener">Google Payments Privacy Notice</a>
       </li>
       <li>
-        <strong>Sentry</strong> (anonymous crash diagnostics and gameplay funnel telemetry — zero personal information collected):
+        <strong>Sentry</strong> (crash diagnostics and pseudonymous gameplay analytics):
         <a href="https://sentry.io/privacy/" target="_blank" rel="noopener">https://sentry.io/privacy/</a>
       </li>
     </ul>

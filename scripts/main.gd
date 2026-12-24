@@ -1,5 +1,23 @@
 extends Node2D
 
+const Reaction = preload("res://scripts/chain_reaction.gd")
+
+const Practice = preload("res://scripts/practice.gd")
+const Ui = preload("res://scripts/game_ui.gd")
+const HOME_SETTINGS := Rect2(382, 26, 60, 56)
+const HOME_REWARD := Rect2(42, 732, 456, 116)
+const REDUCE_MOTION := Rect2(82, 342, 376, 52)
+const REPLAY := Rect2(58, 706, 186, 48)
+var practice: Practice
+var tutorial_done := false
+var reduced_motion := false
+var motion := preload("res://scripts/animation_director.gd").new()
+var menu_delta := 0.0
+var layout_scale := 1.0
+var vertical_room := 0.0
+var active_touch := -1
+var pending_day := 0
+
 const VIEW_W: float = 540.0
 const VIEW_H: float = 960.0
 
@@ -17,57 +35,56 @@ const BOARD_FRAME_RECT: Rect2 = Rect2(
 	BOARD_W + BOARD_PAD * 2.0
 )
 
-# Tray layout (aligned on a crisp 3-column grid with the power-up belt)
-const TRAY_Y: float = 768.0
-const TRAY_H: float = 158.0
+# Three playable slots and a reserve.
+const TRAY_Y: float = 804.0
+const TRAY_H: float = 132.0
 const TRAY_GAP: float = 12.0
-const TRAY_SLOT_W: float = 156.0
-const TRAY_START_X: float = (VIEW_W - (TRAY_SLOT_W * 3.0 + TRAY_GAP * 2.0)) * 0.5
-const TRAY_PREVIEW_SCALE: float = 0.50
+const TRAY_SLOT_W: float = 114.0
+const TRAY_START_X: float = (VIEW_W - (TRAY_SLOT_W * 4.0 + TRAY_GAP * 3.0)) * 0.5
+const TRAY_PREVIEW_SCALE: float = 0.42
 
 # Top HUD & Gameplay buttons
-const BTN_SHOP_RECT: Rect2 = Rect2(350, 28, 114, 48)
-const BTN_PAUSE_RECT: Rect2 = Rect2(470, 28, 48, 48)
-const BTN_UNDO_RECT: Rect2 = Rect2(408, 678, 108, 36)
-const BTN_SMASH_RECT: Rect2 = Rect2(24, 718, 156, 46)
-const BTN_BOMB_RECT: Rect2 = Rect2(192, 718, 156, 46)
-const BTN_SHUFFLE_RECT: Rect2 = Rect2(360, 718, 156, 46)
+const BTN_SHOP_RECT: Rect2 = Rect2(334, 18, 112, 60)
+const BTN_PAUSE_RECT: Rect2 = Rect2(456, 18, 60, 60)
+const BTN_UNDO_RECT: Rect2 = Rect2(386, 681, 130, 46)
+const BTN_SMASH_RECT: Rect2 = Rect2(24, 733, 156, 58)
+const BTN_BOMB_RECT: Rect2 = Rect2(192, 733, 156, 58)
+const BTN_SHUFFLE_RECT: Rect2 = Rect2(360, 733, 156, 58)
 const GOAL_CARD_RECT: Rect2 = Rect2(24, 114, 354, 64)
 const GOAL_CARD_FULL_RECT: Rect2 = Rect2(24, 114, 492, 64)
 const BOUNTY_CARD_RECT: Rect2 = Rect2(388, 114, 128, 64)
 
 # Overlay buttons (sized >= 48px tall for comfortable Android 48dp touch targets)
-const BTN_TITLE_HELP_RECT: Rect2 = Rect2(56, 194, 126, 48)
-const BTN_TITLE_EXIT_RECT: Rect2 = Rect2(394, 194, 90, 48)
-const BTN_PLAY_RECT: Rect2 = Rect2(95, 434, 350, 62)
-const BTN_DAILY_RECT: Rect2 = Rect2(95, 508, 350, 58)
-const BTN_NEW_FROM_TITLE_RECT: Rect2 = Rect2(95, 578, 170, 52)
-const BTN_SHOP_FROM_TITLE_RECT: Rect2 = Rect2(275, 578, 170, 52)
-const BTN_SHOP_WIDE_TITLE_RECT: Rect2 = Rect2(95, 578, 350, 52)
+const BTN_TITLE_HELP_RECT: Rect2 = Rect2(26, 26, 106, 56)
+const BTN_TITLE_EXIT_RECT: Rect2 = Rect2(454, 26, 60, 56)
+const BTN_PLAY_RECT: Rect2 = Rect2(42, 410, 456, 92)
+const BTN_DAILY_RECT: Rect2 = Rect2(42, 524, 456, 90)
+const BTN_NEW_FROM_TITLE_RECT: Rect2 = Rect2(42, 635, 220, 70)
+const BTN_SHOP_FROM_TITLE_RECT: Rect2 = Rect2(278, 635, 220, 70)
+const BTN_SHOP_WIDE_TITLE_RECT: Rect2 = Rect2(42, 635, 456, 70)
 
-const BTN_NEXT_STAGE_RECT: Rect2 = Rect2(115, 594, 310, 56)
-const BTN_DOUBLE_COINS_RECT: Rect2 = Rect2(115, 530, 310, 52)
-const BTN_SHARE_CLEAR_RECT: Rect2 = Rect2(130, 662, 280, 48)
-const BTN_CLAIM_LOGIN_RECT: Rect2 = Rect2(115, 586, 310, 58)
+const BTN_NEXT_STAGE_RECT: Rect2 = Rect2(82, 520, 376, 76)
+const BTN_DOUBLE_COINS_RECT: Rect2 = Rect2(82, 614, 376, 56)
+const BTN_SHARE_CLEAR_RECT: Rect2 = Rect2(82, 686, 376, 52)
 
-const BTN_REVIVE_RECT: Rect2 = Rect2(95, 504, 350, 52)
-const BTN_RETRY_RECT: Rect2 = Rect2(95, 568, 350, 52)
-const BTN_GAMEOVER_MENU_RECT: Rect2 = Rect2(95, 632, 168, 50)
-const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(277, 632, 168, 50)
-const BTN_GAMEOVER_UNDO_RECT: Rect2 = Rect2(95, 692, 350, 48)
+const BTN_REVIVE_RECT: Rect2 = Rect2(82, 566, 376, 56)
+const BTN_RETRY_RECT: Rect2 = Rect2(82, 478, 376, 72)
+const BTN_GAMEOVER_MENU_RECT: Rect2 = Rect2(82, 706, 180, 56)
+const BTN_SHARE_GAMEOVER_RECT: Rect2 = Rect2(278, 706, 180, 56)
+const BTN_GAMEOVER_UNDO_RECT: Rect2 = Rect2(82, 636, 376, 52)
 
 # Pause modal buttons (all >= 48px tall)
-const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(82, 224, 118, 48)
-const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(211, 224, 118, 48)
-const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(340, 224, 118, 48)
-const BTN_CB_TOGGLE_RECT: Rect2 = Rect2(82, 282, 376, 48)
-const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(82, 340, 214, 50)
-const BTN_PAUSE_HOWTO_RECT: Rect2 = Rect2(306, 340, 152, 50)
-const BTN_RESUME_RECT: Rect2 = Rect2(82, 402, 376, 54)
-const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(82, 468, 182, 50)
-const BTN_PAUSE_MENU_RECT: Rect2 = Rect2(276, 468, 182, 50)
-const BTN_PAUSE_EXIT_RECT: Rect2 = Rect2(82, 530, 376, 50)
-const BTN_PRIVACY_RECT: Rect2 = Rect2(82, 592, 376, 48)
+const BTN_SFX_TOGGLE_RECT: Rect2 = Rect2(82, 208, 118, 56)
+const BTN_MUSIC_TOGGLE_RECT: Rect2 = Rect2(211, 208, 118, 56)
+const BTN_HAP_TOGGLE_RECT: Rect2 = Rect2(340, 208, 118, 56)
+const BTN_CB_TOGGLE_RECT: Rect2 = Rect2(82, 278, 376, 52)
+const BTN_PAUSE_SHOP_RECT: Rect2 = Rect2(82, 410, 186, 52)
+const BTN_PAUSE_HOWTO_RECT: Rect2 = Rect2(280, 410, 178, 52)
+const BTN_RESUME_RECT: Rect2 = Rect2(82, 482, 376, 70)
+const BTN_PAUSE_RESTART_RECT: Rect2 = Rect2(82, 568, 182, 56)
+const BTN_PAUSE_MENU_RECT: Rect2 = Rect2(276, 568, 182, 56)
+const BTN_PAUSE_EXIT_RECT: Rect2 = Rect2(82, 640, 376, 50)
+const BTN_PRIVACY_RECT: Rect2 = Rect2(82, 706, 376, 48)
 
 # Exit & Reset confirmation modal buttons + How-To-Play close
 const BTN_EXIT_STAY_RECT: Rect2 = Rect2(115, 476, 310, 52)
@@ -87,7 +104,8 @@ const BTN_REFILL_CLOSE_RECT: Rect2 = Rect2(130, 620, 280, 50)
 const BTN_SHOP_CLOSE_RECT: Rect2 = Rect2(442, 110, 50, 50)
 const BTN_SHOP_TAB_ITEMS: Rect2 = Rect2(54, 168, 210, 46)
 const BTN_SHOP_TAB_PACKS: Rect2 = Rect2(276, 168, 210, 46)
-const BTN_SHOP_GOTO_PACKS: Rect2 = Rect2(84, 712, 372, 50)
+const BTN_SHOP_GOTO_PACKS: Rect2 = Rect2(297, 726, 189, 54)
+const BTN_TOOLKIT := Rect2(54,726,233,54)
 const BTN_RESTORE_RECT: Rect2 = Rect2(140, 662, 260, 48)
 const BTN_IAP_CONFIRM_RECT: Rect2 = Rect2(115, 496, 310, 52)
 const BTN_IAP_CANCEL_RECT: Rect2 = Rect2(115, 560, 310, 50)
@@ -106,7 +124,13 @@ const REFILL_COIN_COST: int = 45
 const REFILL_PACK3_COST: int = 120
 const SNAP_MAX_DIST_CELLS: float = 0.72
 
-enum State { TITLE, PLAYING, STAGE_CLEAR, GAME_OVER, PAUSED, SHOP, REFILL, DAILY_LOGIN, IAP_CONFIRM, EXIT_CONFIRM, CONFIRM_RESET, HOW_TO_PLAY }
+enum State { TITLE, PLAYING, STAGE_CLEAR, GAME_OVER, PAUSED, SHOP, REFILL, IAP_CONFIRM, EXIT_CONFIRM, CONFIRM_RESET, HOW_TO_PLAY, SETTINGS, PRACTICE, PROGRESS }
+const Progression = preload("res://scripts/progression.gd")
+const ProgressUI = preload("res://scripts/progress_ui.gd")
+var progress := Progression.new()
+var progress_ui := ProgressUI.new()
+var progress_clock := 0.0
+var run_xp := 0
 enum PowerMode { NONE, SMASH, BOMB }
 
 var state: int = State.TITLE
@@ -181,7 +205,17 @@ var best_stage: int = 1
 var new_best_flag: bool = false
 var combo: int = 0
 var combo_grace: int = 0
-var fever_active: bool = false
+const FEVER_LENGTH := 5
+var fever_charge := 0
+var fever_moves := 0
+var fever_extensions := 0
+var fever_active: bool:
+	get: return fever_moves > 0
+var held_piece = null
+var hold_used := false
+var hold_selecting := false
+var advanced_help := false
+const HELP_TOGGLE := Rect2(254, 706, 228, 48)
 var fever_embers: Array = []
 var board_flash_col: Color = Color(1, 1, 1, 0)
 var board_flash_alpha: float = 0.0
@@ -274,6 +308,8 @@ var _top_fx_layer: Node2D
 var font_bold: Font
 var font_med: Font
 
+var growth := preload("res://scripts/growth.gd").new()
+
 func _ready() -> void:
 	randomize()
 	get_tree().set_auto_accept_quit(false)
@@ -301,6 +337,7 @@ func _ready() -> void:
 	_init_ambient_particles()
 	_init_splash_motes()
 	_load_save()
+	growth.setup(analytics,session_count > 0)
 	session_count += 1
 	monet.set_session_count(session_count)
 	analytics.track("session_ready", {
@@ -309,7 +346,7 @@ func _ready() -> void:
 		"remove_ads": 1 if monet.remove_ads else 0,
 	})
 	_save_profile_only()
-	_apply_theme(theme_id)
+	_apply_theme(theme_id if trial_world.is_empty() else trial_world, not trial_world.is_empty())
 	_init_demo_board()
 	_update_layout_offset()
 	_check_daily_login_bonus()
@@ -364,9 +401,9 @@ func _draw_ui_icon_rotated(name: String, center: Vector2, size: float, rot: floa
 	var tex: Texture2D = ui_icons[name]
 	if tex == null:
 		return false
-	draw_set_transform(_cur_draw_origin + center, rot, Vector2.ONE)
+	draw_set_transform(_cur_draw_origin + center * layout_scale, rot, Vector2.ONE * layout_scale)
 	draw_texture_rect(tex, Rect2(-Vector2(size * 0.5, size * 0.5), Vector2(size, size)), false, tint)
-	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
+	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE * layout_scale)
 	return true
 
 func _draw_ui_icon_rect(name: String, rect: Rect2, tint: Color = Color.WHITE) -> bool:
@@ -450,6 +487,13 @@ func _init_shader_layers() -> void:
 	_shockwave_shader_layer.draw.connect(_on_draw_shockwave_shader)
 	add_child(_shockwave_shader_layer)
 
+	motion.glints = Node2D.new()
+	motion.glints.name = "SurfaceLight"
+	motion.glints.z_index = 1
+	motion.glints.material = _load_shader_mat("res://shaders/surface_light.gdshader")
+	motion.glints.draw.connect(motion.surfaces.bind(self))
+	add_child(motion.glints)
+
 	_top_fx_layer = Node2D.new()
 	_top_fx_layer.name = "TopFxLayer"
 	_top_fx_layer.z_index = 4
@@ -467,7 +511,7 @@ func _load_shader_mat(path: String) -> ShaderMaterial:
 	return null
 
 func _shaders_active_for_board() -> bool:
-	return state == State.PLAYING and not splash_active and (monet == null or not monet.mock_ad_active) and _ice_shader_mat != null
+	return (state == State.PLAYING or (state in [State.STAGE_CLEAR,State.GAME_OVER] and motion.finish_time > 0)) and not splash_active and (monet == null or not monet.mock_ad_active) and _ice_shader_mat != null
 
 func _sync_backdrop_shader_theme() -> void:
 	if _bg_shader_mat == null or theme.is_empty():
@@ -482,8 +526,15 @@ func _sync_backdrop_shader_theme() -> void:
 	_bg_shader_mat.set_shader_parameter("u_orb_a", oa)
 	_bg_shader_mat.set_shader_parameter("u_orb_b", ob)
 
-func _apply_theme(id: String) -> void:
-	theme_id = id
+func _apply_theme(id: String, trial := false) -> void:
+	if not trial:
+		trial_world = ""
+		trial_left = 0
+		theme_id = id
+	if sfx != null:
+		sfx.set_world(id)
+	if not reduced_motion:
+		motion.theme_time = 0.3
 	theme = GameData.get_theme(id)
 	static_box_cache.clear()
 	if gem_art != null:
@@ -509,12 +560,12 @@ func _init_ambient_particles() -> void:
 	ambient_particles.clear()
 	for i in range(16):
 		ambient_particles.append({
-			"x": randf_range(0.0, VIEW_W),
-			"y": randf_range(0.0, VIEW_H),
-			"sz": randf_range(2.2, 5.5),
-			"spd": randf_range(16.0, 44.0),
-			"ph": randf_range(0.0, TAU),
-			"rot": randf_range(0.0, TAU),
+			"x": motion.rng.randf_range(0.0, VIEW_W),
+			"y": motion.rng.randf_range(0.0, VIEW_H),
+			"sz": motion.rng.randf_range(2.2, 5.5),
+			"spd": motion.rng.randf_range(16.0, 44.0),
+			"ph": motion.rng.randf_range(0.0, TAU),
+			"rot": motion.rng.randf_range(0.0, TAU),
 		})
 
 func _theme_color(idx: int) -> Color:
@@ -536,24 +587,31 @@ func _update_layout_offset(force: bool = false) -> void:
 	viewport_sz = cur_vp
 	if viewport_sz.x <= 1.0 or viewport_sz.y <= 1.0:
 		viewport_sz = Vector2(VIEW_W, VIEW_H)
-	var ox: float = (viewport_sz.x - VIEW_W) * 0.5
-	var safe_top_vp: float = 0.0
-	var win_sz: Vector2i = DisplayServer.window_get_size()
-	if win_sz.y > 0:
-		var safe: Rect2i = DisplayServer.get_display_safe_area()
-		safe_top_vp = float(safe.position.y) * (viewport_sz.y / float(win_sz.y))
-	var oy: float = maxf(safe_top_vp, (viewport_sz.y - VIEW_H) * 0.5)
-	layout_offset = Vector2(ox, oy)
+	var area := Rect2(Vector2.ZERO, viewport_sz)
+	if OS.has_feature("mobile"):
+		var win := Vector2(DisplayServer.window_get_size())
+		var safe := Rect2(DisplayServer.get_display_safe_area())
+		if win.x > 0 and win.y > 0 and safe.has_area():
+			var factor := viewport_sz / win
+			var inset := area.intersection(Rect2((safe.position - Vector2(DisplayServer.window_get_position())) * factor, safe.size * factor))
+			if inset.has_area():
+				area = inset
+	_fit_safe_area(area)
+
+func _fit_safe_area(area: Rect2) -> void:
+	layout_scale = minf(area.size.x / VIEW_W, area.size.y / VIEW_H)
+	vertical_room = clampf((area.size.y / layout_scale - VIEW_H) * 0.5, 0, 100)
+	layout_offset = area.get_center() - Vector2(VIEW_W, VIEW_H) * layout_scale * 0.5
 
 func _to_game_pos(screen_pos: Vector2) -> Vector2:
-	return screen_pos - layout_offset
+	return (screen_pos - layout_offset) / layout_scale
 
 func _is_live_run_state(st: int = -1) -> bool:
 	var s: int = state if st < 0 else st
 	return s == State.PLAYING or s == State.PAUSED or s == State.STAGE_CLEAR or s == State.REFILL or s == State.CONFIRM_RESET
 
 func _persist_current_state() -> void:
-	var active_st: int = return_state if (state == State.EXIT_CONFIRM or state == State.SHOP or state == State.HOW_TO_PLAY or state == State.IAP_CONFIRM or state == State.CONFIRM_RESET) else state
+	var active_st: int = return_state if (state == State.EXIT_CONFIRM or state == State.SHOP or state == State.HOW_TO_PLAY or state == State.PRACTICE or state == State.IAP_CONFIRM or state == State.CONFIRM_RESET) else state
 	if _is_live_run_state(active_st) and grid.size() == GRID_SIZE:
 		if is_daily_mode:
 			_save_daily_run()
@@ -563,6 +621,9 @@ func _persist_current_state() -> void:
 		_save_profile_only()
 
 func _return_to_title(save_current_run: bool = false) -> void:
+	_reset_visuals()
+	_cancel_pointer()
+	_check_daily_login_bonus()
 	if save_current_run:
 		if is_daily_mode:
 			_save_daily_run()
@@ -594,7 +655,12 @@ func _quit_app() -> void:
 		get_tree().quit()
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_RESUMED or what == NOTIFICATION_WM_WINDOW_FOCUS_IN:
+		_update_layout_offset(true)
+		if is_node_ready():
+			_check_daily_login_bonus()
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_cancel_pointer()
 		_persist_current_state()
 		if analytics != null:
 			analytics.flush()
@@ -612,13 +678,41 @@ func _handle_go_back_request(now_ms: int = -1) -> bool:
 	_handle_back_action()
 	return true
 
+func _finish_practice(start_game: bool = true) -> void:
+	analytics.track("tutorial_complete" if practice.solved and practice.index == 2 else "tutorial_exit",{"step":practice.index+1})
+	var play := practice.auto_start and start_game
+	practice = null
+	if start_game:
+		tutorial_done = true
+		_save_profile_only()
+	state = return_state
+	if play:
+		_start_new_game()
+
+func _begin_practice(auto_start: bool) -> void:
+	analytics.track("tutorial_start",{"auto":auto_start})
+	practice = Practice.new(self, auto_start)
+	state = State.PRACTICE
+
 func _handle_back_action() -> void:
+	if not panel7.is_empty():
+		_reset_choices()
+		return
+	if replaying:
+		_end_replay(false)
+		return
 	if splash_active:
 		splash_t = maxf(splash_t, SPLASH_DUR - 0.35)
 		return
 	if monet != null and monet.is_ad_showing():
 		return
-	if state == State.EXIT_CONFIRM:
+	if state == State.PROGRESS:
+		progress_ui.back(self)
+	elif state == State.PRACTICE:
+		_finish_practice(false)
+	elif state == State.SETTINGS:
+		state = State.TITLE
+	elif state == State.EXIT_CONFIRM:
 		# Pressing Back a second time while Exit dialog is shown exits cleanly right away!
 		_quit_app()
 	elif state == State.PLAYING:
@@ -638,7 +732,7 @@ func _handle_back_action() -> void:
 		sfx.button()
 	elif state == State.GAME_OVER or state == State.STAGE_CLEAR:
 		_return_to_title(false)
-	elif state == State.TITLE or state == State.DAILY_LOGIN:
+	elif state == State.TITLE:
 		_request_exit_confirm()
 
 func _init_bg_orbs() -> void:
@@ -650,6 +744,10 @@ func _init_bg_orbs() -> void:
 
 func _load_save() -> void:
 	var cfg: ConfigFile = SaveManager.load_config(SAVE_PATH)
+	progress.restore(cfg.get_value("progression","data",{}), GameData.get_today_key())
+	tutorial_done = cfg.get_value("settings", "tutorial_done", cfg.get_value("stats", "session_count", 0) > 0)
+	reduced_motion = cfg.get_value("settings", "reduced_motion", false)
+	motion.configure(int(cfg.get_value("settings","graphics",0)), reduced_motion)
 	best_score = int(cfg.get_value("stats", "best_score", 0))
 	best_stage = int(cfg.get_value("stats", "best_stage", 1))
 	session_count = int(cfg.get_value("stats", "session_count", 0))
@@ -659,6 +757,13 @@ func _load_save() -> void:
 	bomb_count = int(cfg.get_value("economy", "bomb_count", 2))
 	shuffle_count = int(cfg.get_value("economy", "shuffle_count", 2))
 	theme_id = str(cfg.get_value("economy", "theme_id", "midnight"))
+	stage_ratings = cfg.get_value("economy","stage_ratings",{})
+	tried_worlds = cfg.get_value("economy","tried_worlds",[])
+	trial_world = str(cfg.get_value("economy","trial_world",""))
+	trial_left = clampi(int(cfg.get_value("economy","trial_left",0)),0,3)
+	if trial_left == 0 or GameData.get_theme(trial_world).id=="midnight":
+		trial_world = ""
+		trial_left = 0
 	var ut = cfg.get_value("economy", "unlocked_themes", ["midnight"])
 	unlocked_themes = ut if ut is Array else ["midnight"]
 	if not unlocked_themes.has("midnight"):
@@ -682,18 +787,22 @@ func _load_save() -> void:
 	has_saved_daily = SaveManager.has_active_daily_run(cfg, GameData.get_today_key())
 
 func _check_daily_login_bonus() -> void:
+	if replaying:
+		return
 	var today: String = GameData.get_today_key()
 	var res: Dictionary = GameData.evaluate_login_streak(last_login_date, today, login_streak)
 	if not bool(res["claimable"]):
+		pending_login_reward = {}
 		return
-	login_streak = int(res["login_streak"])
-	pending_login_reward = GameData.DAILY_REWARDS[clampi(login_streak - 1, 0, 6)]
-	state = State.DAILY_LOGIN
+	pending_day = int(res["login_streak"])
+	pending_login_reward = GameData.DAILY_REWARDS[clampi(pending_day - 1, 0, 6)]
 
 func _claim_daily_login_bonus() -> void:
+	_check_daily_login_bonus()
 	if pending_login_reward.is_empty():
 		state = State.TITLE
 		return
+	login_streak = pending_day
 	coins += int(pending_login_reward["coins"])
 	smash_count = mini(MAX_SMASH, smash_count + int(pending_login_reward["smash"]))
 	bomb_count = mini(MAX_BOMB, bomb_count + int(pending_login_reward["bomb"]))
@@ -741,17 +850,30 @@ func _deserialize_grid(raw_grid: Array) -> Array:
 				g[y][x] = tile
 	return g
 
+func _serialize_piece(piece):
+	if piece == null:
+		return null
+	var pts := []
+	for c in piece.cells:
+		pts.append([c.x, c.y])
+	return {"cells": pts, "color": int(piece.color)}
+
 func _serialize_tray() -> Array:
-	var out: Array = []
-	for i in range(3):
-		if tray[i] == null:
-			out.append(null)
-		else:
-			var pts: Array = []
-			for c in tray[i]["cells"]:
-				pts.append([c.x, c.y])
-			out.append({ "cells": pts, "color": int(tray[i]["color"]) })
-	return out
+	return tray.map(_serialize_piece)
+
+func _restore_extras(data: Dictionary) -> void:
+	stage_stats = data.get("stage_stats",{}).duplicate()
+	_reset_choices()
+	held_piece = _deserialize_tray([data.get("held_piece")])[0]
+	hold_used = data.get("hold_used", false)
+	hold_selecting = false
+	fever_charge = int(data.get("fever_charge", 0))
+	fever_moves = int(data.get("fever_moves", FEVER_LENGTH if data.get("fever_active", false) else 0))
+	fever_extensions = int(data.get("fever_extensions", 0))
+	motion.fever_score = int(data.get("fever_score",0))
+	motion.fever_chains = int(data.get("fever_chains",0))
+	motion.fever_novas = int(data.get("fever_novas",0))
+	fever_embers.clear()
 
 func _deserialize_tray(raw_tray: Array) -> Array:
 	var out: Array = [null, null, null]
@@ -773,15 +895,21 @@ func _deserialize_tray(raw_tray: Array) -> Array:
 
 func _build_profile_dict() -> Dictionary:
 	return {
+		"progression": progress.snapshot(),
 		"best_score": best_score,
 		"best_stage": best_stage,
 		"session_count": session_count,
+		"tutorial_done": tutorial_done,
+		"reduced_motion": reduced_motion,
+		"graphics": motion.mode,
 		"has_fired_first_nova": has_fired_first_nova,
 		"coins": coins,
 		"smash_count": smash_count,
 		"bomb_count": bomb_count,
 		"shuffle_count": shuffle_count,
 		"theme_id": theme_id,
+		"stage_ratings":stage_ratings, "trial_world":trial_world,
+		"tried_worlds":tried_worlds, "trial_left":trial_left,
 		"unlocked_themes": unlocked_themes,
 		"last_login_date": last_login_date,
 		"login_streak": login_streak,
@@ -808,11 +936,19 @@ func _build_run_dict() -> Dictionary:
 		"stage_goal_kind": stage_goal_kind,
 		"stage_goal_target": stage_goal_target,
 		"stage_goal_prog": stage_goal_prog,
+		"stage_stats": stage_stats.duplicate(),
 		"is_challenge_stage": is_challenge_stage,
 		"bounty_color": bounty_color,
 		"combo": combo,
 		"combo_grace": combo_grace,
-		"fever_active": fever_active,
+		"fever_moves": fever_moves,
+		"fever_charge": fever_charge,
+		"fever_extensions": fever_extensions,
+		"fever_score": motion.fever_score,
+		"fever_chains": motion.fever_chains,
+		"fever_novas": motion.fever_novas,
+		"held_piece": _serialize_piece(held_piece),
+		"hold_used": hold_used,
 		"best_combo": best_combo,
 		"total_fuses": total_fuses,
 		"total_novas": total_novas,
@@ -823,12 +959,17 @@ func _build_run_dict() -> Dictionary:
 		"undo_used_this_run": undo_used_this_run,
 		"quiet_streak": quiet_streak,
 		"turns": run_turns,
+		"run_xp": run_xp,
 	}
 
 func _save_profile_only() -> void:
+	if replaying:
+		return
 	SaveManager.save_profile_only(SAVE_PATH, SAVE_TMP_PATH, _build_profile_dict())
 
 func _save_classic_run() -> void:
+	if replaying:
+		return
 	if is_daily_mode or grid.size() != GRID_SIZE:
 		_save_profile_only()
 		return
@@ -837,6 +978,8 @@ func _save_classic_run() -> void:
 	SaveManager.save_classic_run(SAVE_PATH, SAVE_TMP_PATH, _build_profile_dict(), _build_run_dict())
 
 func _clear_classic_run() -> void:
+	if replaying:
+		return
 	has_saved_run = false
 	SaveManager.clear_classic_run(SAVE_PATH, SAVE_TMP_PATH, _build_profile_dict())
 
@@ -889,7 +1032,11 @@ func _apply_loaded_run_section(cfg: ConfigFile, section: String) -> bool:
 	bounty_color = int(cfg.get_value(section, "bounty_color", 0))
 	combo = int(cfg.get_value(section, "combo", 0))
 	combo_grace = int(cfg.get_value(section, "combo_grace", 0))
-	fever_active = bool(cfg.get_value(section, "fever_active", false))
+	var extras := {}
+	for key in ["stage_stats","held_piece", "hold_used", "fever_charge", "fever_moves", "fever_extensions", "fever_active","fever_score","fever_chains","fever_novas"]:
+		if cfg.has_section_key(section, key):
+			extras[key] = cfg.get_value(section, key)
+	_restore_extras(extras)
 	best_combo = int(cfg.get_value(section, "best_combo", 0))
 	total_fuses = int(cfg.get_value(section, "total_fuses", 0))
 	total_novas = int(cfg.get_value(section, "total_novas", 0))
@@ -901,6 +1048,7 @@ func _apply_loaded_run_section(cfg: ConfigFile, section: String) -> bool:
 	undo_snapshot = {}
 	quiet_streak = int(cfg.get_value(section, "quiet_streak", 0))
 	run_turns = int(cfg.get_value(section, "turns", 0))
+	run_xp = int(cfg.get_value(section, "run_xp", 0))
 	run_start_ms = Time.get_ticks_msec()
 	first_move_guide = false
 	power_mode = PowerMode.NONE
@@ -915,6 +1063,10 @@ func _resume_saved_run() -> bool:
 	is_daily_mode = false
 	if not _apply_loaded_run_section(cfg, "run"):
 		return false
+	if stage == 4 and stage_goal_kind == "lines" and stage_goal_target == 2 and stage_goal_prog == 0:
+		stage_goal_target = 1
+		_prepare_first_line()
+		_save_classic_run()
 	if tray[0] == null and tray[1] == null and tray[2] == null:
 		_refill_tray()
 	state = State.PLAYING
@@ -984,8 +1136,7 @@ func _start_new_game() -> void:
 	new_best_flag = false
 	combo = 0
 	combo_grace = 0
-	fever_active = false
-	fever_embers.clear()
+	_restore_extras({})
 	board_flash_alpha = 0.0
 	best_combo = 0
 	total_fuses = 0
@@ -998,7 +1149,7 @@ func _start_new_game() -> void:
 	undo_used_this_run = false
 	undo_snapshot = {}
 	last_daily_replay = false
-	first_move_guide = true
+	first_move_guide = not tutorial_done
 	guide_slot = 0
 	guide_anchor = Vector2i(4, 2)
 	stage = 1
@@ -1006,6 +1157,8 @@ func _start_new_game() -> void:
 	last_stage_chest = false
 	quiet_streak = 0
 	run_turns = 0
+	run_xp = 0
+	_reset_visuals()
 	run_start_ms = Time.get_ticks_msec()
 	_setup_stage(1, false)
 	display_goal_prog = 0.0
@@ -1091,8 +1244,7 @@ func _start_daily_challenge(force_fresh: bool = false) -> void:
 	new_best_flag = false
 	combo = 0
 	combo_grace = 0
-	fever_active = false
-	fever_embers.clear()
+	_restore_extras({})
 	board_flash_alpha = 0.0
 	best_combo = 0
 	total_fuses = 0
@@ -1118,6 +1270,8 @@ func _start_daily_challenge(force_fresh: bool = false) -> void:
 	display_goal_prog = 0.0
 	quiet_streak = 0
 	run_turns = 0
+	run_xp = 0
+	_reset_visuals()
 	run_start_ms = Time.get_ticks_msec()
 	dragging_slot = -1
 	drag_valid = false
@@ -1192,6 +1346,8 @@ func _make_tile_dict(color: int, tier: int = 1, hazard: int = 0, ice: bool = fal
 	}
 
 func _trigger_board_ripple(epicenter: Vector2, strength: float = 3.2) -> void:
+	if reduced_motion:
+		return
 	# Subtle crisp micro-nudge + gentle pop so blocks stay seated neatly inside their sockets!
 	var capped: float = minf(strength * 0.35, 3.2)
 	for y in range(GRID_SIZE):
@@ -1212,8 +1368,122 @@ func _trigger_board_ripple(epicenter: Vector2, strength: float = 3.2) -> void:
 func _set_cell(x: int, y: int, color: int, tier: int = 1, hazard: int = 0, ice: bool = false) -> void:
 	grid[y][x] = _make_tile_dict(color, tier, hazard, ice, false, 1.08, 0.93, 0.35)
 
+# Classic mastery is independent of the daily seed and the active save slot.
+var stage_ratings := {}
+var stage_stats := {}
+var last_rating := 0
+var last_rating_detail := ""
+var replaying := false
+var replay_inventory := []
+var trial_world := ""
+var trial_left := 0
+var tried_worlds := []
+var panel7 := ""
+var map_page := 0
+var shop_world := ""
+var plans := []
+var aimed := Vector2i(-1,-1)
+
+func _track7(event: String, extra := {}) -> void:
+	if analytics == null or (replaying and event != "stage_rating"):
+		return
+	var info := {"stage":stage, "daily":int(is_daily_mode),"replay":int(replaying)}
+	info.merge(extra)
+	analytics.track(event,info)
+
+func _star_limit() -> int:
+	return 8 + stage_goal_target * (3 if stage_goal_kind in ["nova","lines","chain","stone"] else 1)
+
+func _mastery_goal() -> String:
+	if stage <= 3:
+		return "Fuse twice"
+	if stage % 5 == 0:
+		return "Chain 2+ waves"
+	if stage % 2 == 0:
+		return "Clear 1 line"
+	return "Trigger Fever"
+
+func _mastered() -> bool:
+	match _mastery_goal():
+		"Fuse twice": return stage_stats.get("fusions",0) >= 2
+		"Chain 2+ waves": return stage_stats.get("chain",0) >= 2
+		"Clear 1 line": return stage_stats.get("lines",0) > 0
+	return stage_stats.get("fever",0) > 0
+
+func _rate_stage() -> int:
+	var quick: bool = stage_stats.get("moves",0) <= _star_limit()
+	var skilled := _mastered()
+	last_rating = 1 + int(quick) + int(skilled)
+	last_rating_detail = "%s %d/%d moves    •    %s %s" % ["+" if quick else "-",stage_stats.get("moves",0),_star_limit(),"+" if skilled else "-",_mastery_goal()]
+	var old := int(stage_ratings.get(stage,0))
+	stage_ratings[stage] = maxi(old,last_rating)
+	_track7("stage_rating",{"stars":last_rating,"moves":stage_stats.get("moves",0),"boosters":stage_stats.get("tools",0)})
+	return 5 * maxi(0,last_rating - maxi(1,old))
+
+func _stone_count() -> int:
+	var total := 0
+	for row in grid:
+		for tile in row:
+			if tile != null and tile.stone:
+				total += 1
+	return total
+
+func _free_spaces() -> int:
+	var total := 0
+	for row in grid:
+		total += row.count(null)
+	return total
+
+func _formation(count: int, armored: bool) -> void:
+	# Leave room for a playable deal, even on a crowded carry-over board.
+	var spaces := _free_spaces()
+	var budget := mini(count,mini(spaces - 10, 9 - _stone_count()))
+	var pattern: Array = GameData.CHALLENGE_PATTERNS[(stage-6) % GameData.CHALLENGE_PATTERNS.size()]
+	for p in pattern:
+		if budget <= 0:
+			break
+		if grid[p.y][p.x] == null:
+			_set_cell(p.x,p.y,(p.x+p.y)%5,1,0,armored and budget%2==0)
+			grid[p.y][p.x].stone = true
+			budget -= 1
+
+func _stage_variant(s: int) -> void:
+	if is_daily_mode or s < 6:
+		return
+	_formation(4 if s == 6 or s%10 == 0 else (2 if s < 10 else 3),s>=11)
+	if s%10 == 6 and _stone_count() > 0:
+		stage_goal_kind = "stone"
+		stage_goal_target = mini(_stone_count(),2 + mini(3,s/10))
+	elif s%10 == 1:
+		stage_goal_kind = "survive"
+		stage_goal_target = mini(18,9+s/10)
+	elif s%10 == 4:
+		stage_goal_kind = "chain"
+		stage_goal_target = mini(3,1+s/20)
+	elif s%10 == 0:
+		# Boss layouts seed an ice ring and a star the player can activate.
+		for row in grid:
+			for tile in row:
+				if tile != null and not tile.stone and not tile.ice and tile.tier == 1 and tile.hazard==0:
+					tile.tier = 3
+					return
+
+func _record_tool(kind: String) -> void:
+	stage_stats.tools = int(stage_stats.get("tools",0))+1
+	_track7("booster_used",{"kind":kind,"left":_powerup_count(kind),"coins":coins})
+
+func _finish_world_trial() -> void:
+	if trial_world.is_empty():
+		return
+	trial_left -= 1
+	if trial_left <= 0:
+		trial_world = ""
+		_apply_theme(theme_id)
+		motion.notify_reward("World trial finished","Find it in the shop")
+
 func _setup_stage(s: int, show_intro: bool) -> void:
 	stage = s
+	stage_stats = {}
 	if stage > best_stage:
 		best_stage = stage
 	stage_goal_prog = 0
@@ -1232,29 +1502,74 @@ func _setup_stage(s: int, show_intro: bool) -> void:
 			stage_goal_target = 3 + int(s / 4)
 		3:
 			stage_goal_kind = "lines"
-			stage_goal_target = 2 + int(s / 5)
+			stage_goal_target = 1 if s == 4 else 2 + int(s / 5)
 		4:
 			stage_goal_kind = "nova"
 			stage_goal_target = 1 + int(s / 8)
+	_stage_variant(s)
 	if show_intro:
 		stage_intro_timer = 1.9
 	# Seed Ice blocks for Ice stages or Challenge Stages!
 	if stage_goal_kind == "ice":
-		_spawn_ice_tiles(stage_goal_target + 1)
-		_trigger_tip("ice", "FROZEN ICE! Fuse next to Ice or clear its line to shatter it!")
+		_spawn_ice_tiles(mini(12,stage_goal_target + 1))
+		_trigger_tip("ice", "Fuse next to ice to crack it.")
 	if is_challenge_stage:
 		var pat: Array = GameData.CHALLENGE_PATTERNS[(int(s / 5) - 1) % GameData.CHALLENGE_PATTERNS.size()]
 		var spawned: int = 0
 		for p in pat:
-			if grid[p.y][p.x] == null and spawned < 5:
+			if grid[p.y][p.x] == null and spawned < 5 and _free_spaces() > 8:
 				_set_cell(p.x, p.y, randi() % GameData.COLORS.size(), 1, 0, true)
 				spawned += 1
-	# Seed countdown hazards starting on Stage 2+ (spawn on empty if board is sparse!)
-	if s >= 2:
+	# Give the first line lesson room to breathe without another countdown.
+	if s == 4 and not is_daily_mode:
+		_prepare_first_line()
+	elif s >= 2:
 		var count: int = 2 if (stage_goal_kind == "defuse" or is_challenge_stage) else 1
 		var timer_val: int = maxi(5, 9 - int(s / 2))
 		if _tag_random_hazards(count, timer_val, stage_goal_kind == "defuse") > 0:
-			_trigger_tip("hazard", "TIMER GEM! Clear or fuse # gems before 0 or they turn to Stone!")
+			_trigger_tip("hazard", "Clear numbered gems before zero.")
+
+func _prepare_first_line() -> void:
+	if tray.count(null) == tray.size():
+		_refill_tray()
+	_update_tray_fit()
+	_ensure_playable_deal()
+	# Reserve a legal footprint. Complete the rest of its row with as few
+	# extra gems as possible, preserving every existing tile and tray slot.
+	var best: Array[Vector2i] = []
+	var best_size := GRID_SIZE
+	var column_free: Array[int] = []
+	for x in range(GRID_SIZE):
+		var free := 0
+		for row in grid:
+			if row[x] == null:
+				free += 1
+		column_free.append(free)
+	for piece in tray:
+		if piece == null or not piece["can_fit"]:
+			continue
+		for y in range(GRID_SIZE):
+			for x in range(GRID_SIZE):
+				if not _can_place(grid, piece["cells"], x, y):
+					continue
+				for dy in range(piece["bounds"].y):
+					var gaps: Array[Vector2i] = []
+					var valid := true
+					for col in range(GRID_SIZE):
+						if grid[y + dy][col] != null or piece["cells"].has(Vector2i(col - x, dy)):
+							continue
+						if column_free[col] == 1:
+							valid = false # Never complete a column for free.
+							break
+						gaps.append(Vector2i(col, y + dy))
+					if valid and gaps.size() < best_size:
+						best = gaps
+						best_size = gaps.size()
+						if best_size == 0:
+							return
+	for p in best:
+		_set_cell(p.x, p.y, (p.x + p.y) % GameData.COLORS.size())
+	_update_tray_fit()
 
 func _spawn_ice_tiles(needed: int) -> void:
 	# First freeze existing unfrozen non-stone tiles; if fewer than needed, spawn fresh iced gems in empty wells
@@ -1286,6 +1601,9 @@ func _spawn_ice_tiles(needed: int) -> void:
 
 func _stage_goal_title() -> String:
 	match stage_goal_kind:
+		"stone": return "STONE"
+		"survive": return "SURVIVE"
+		"chain": return "CHAINS"
 		"fuse": return "FUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
 		"defuse": return "DEFUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
 		"ice": return "CRACK ICE  %d / %d" % [stage_goal_prog, stage_goal_target]
@@ -1295,7 +1613,10 @@ func _stage_goal_title() -> String:
 
 func _stage_goal_hint() -> String:
 	match stage_goal_kind:
-		"fuse": return "Match 3+ tiles of the same color"
+		"stone": return "Break stone with lines, blasts or Smash"
+		"survive": return "Keep playing to finish the countdown"
+		"chain": return "Link special gems in one reaction"
+		"fuse": return "Connect 3 or more matching gems"
 		"defuse": return "Clear or fuse tiles with # timers"
 		"ice": return "Fuse next to Ice or clear its line!"
 		"lines": return "Complete full rows or columns"
@@ -1304,15 +1625,19 @@ func _stage_goal_hint() -> String:
 
 func _stage_goal_banner_verb() -> String:
 	match stage_goal_kind:
+		"stone": return "BREAK %d STONES" % stage_goal_target
+		"survive": return "SURVIVE %d MOVES" % stage_goal_target
+		"chain": return "START %d CHAINS" % stage_goal_target
 		"fuse": return "FUSE %d CLUSTERS" % stage_goal_target
 		"defuse": return "DEFUSE %d TIMERS" % stage_goal_target
 		"ice": return "CRACK %d ICE GEMS" % stage_goal_target
-		"lines": return "CLEAR %d LINES" % stage_goal_target
+		"lines": return "CLEAR 1 LINE" if stage_goal_target == 1 else "CLEAR %d LINES" % stage_goal_target
 		"nova": return "TRIGGER %d NOVA%s" % [stage_goal_target, "" if stage_goal_target == 1 else "S"]
 	return ""
 
 func _stage_goal_color() -> Color:
 	match stage_goal_kind:
+		"stone","chain","survive": return Color("FFCD77")
 		"fuse": return Color("FFB02E")
 		"defuse": return Color("FF785A")
 		"ice": return Color("70E8FF")
@@ -1321,9 +1646,11 @@ func _stage_goal_color() -> Color:
 	return Color("2ED8A3")
 
 func _spawn_goal_orb(from_pos: Vector2) -> void:
+	if reduced_motion:
+		return
 	goal_orbs.append({
 		"from": from_pos,
-		"to": Vector2(GOAL_CARD_RECT.position.x + 170.0, GOAL_CARD_RECT.get_center().y),
+		"to": Vector2(GOAL_CARD_RECT.position.x + 170.0, GOAL_CARD_RECT.get_center().y - _hud_lift()),
 		"col": _stage_goal_color(),
 		"t": 0.0,
 		"dur": 0.42,
@@ -1380,6 +1707,7 @@ func _ensure_stage_targets_exist() -> void:
 			if _tag_random_hazards(want - active_h, timer_val, true) > 0:
 				_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + 32.0), "NEW TIMER SPAWNED!", Color("FF9A76"), 16)
 	elif stage_goal_kind == "ice":
+		remaining = mini(remaining,12)
 		var active_ice: int = 0
 		for y in range(GRID_SIZE):
 			for x in range(GRID_SIZE):
@@ -1389,18 +1717,23 @@ func _ensure_stage_targets_exist() -> void:
 			_spawn_ice_tiles(remaining - active_ice)
 
 func _advance_stage_progress(kind: String, amount: int, origin_pos: Vector2 = Vector2.ZERO) -> void:
-	if amount <= 0 or stage_goal_kind != kind or state == State.STAGE_CLEAR:
+	if state != State.PLAYING or amount <= 0 or stage_goal_kind != kind:
 		return
 	stage_goal_prog = mini(stage_goal_target, stage_goal_prog + amount)
 	goal_pulse = 1.0
 	var src: Vector2 = origin_pos if origin_pos != Vector2.ZERO else Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5)
 	for i in range(mini(amount, 3)):
-		_spawn_goal_orb(src + Vector2(randf_range(-18, 18), randf_range(-12, 12)))
-	_spawn_float_text(Vector2(GOAL_CARD_RECT.position.x + 305.0, GOAL_CARD_RECT.position.y + 10.0), "+%d GOAL" % amount, _stage_goal_color(), 16)
+		_spawn_goal_orb(src + Vector2(motion.rng.randf_range(-18, 18), motion.rng.randf_range(-12, 12)))
+	_spawn_float_text(Vector2(GOAL_CARD_RECT.position.x + 305.0, GOAL_CARD_RECT.position.y + 10.0 - _hud_lift()), "+%d GOAL" % amount, _stage_goal_color(), 16)
 	if stage_goal_prog >= stage_goal_target:
 		_complete_stage()
 
 func _complete_stage() -> void:
+	# Gameplay prepares and saves the next board now. Keep only the completed
+	# board's visuals until the last reaction has finished.
+	if not reduced_motion:
+		motion.finished_grid = grid.duplicate(true)
+		motion.finished_goal = [stage_goal_kind,stage_goal_target]
 	stage_clear_num = stage
 	if is_daily_mode:
 		var today: String = GameData.get_today_key()
@@ -1409,6 +1742,8 @@ func _complete_stage() -> void:
 		)
 		var sr_status: String = str(sr["status"])
 		var already_claimed: bool = (sr_status == "already_done")
+		if growth.target_date == today and growth.target >= 0:
+			analytics.track("challenge_finished",{"beat_target":score+500 > growth.target})
 		last_daily_replay = already_claimed
 		daily_completed_date = today
 		daily_streak = int(sr["daily_streak"])
@@ -1417,10 +1752,12 @@ func _complete_stage() -> void:
 		last_daily_freeze_used = int(sr["freezes_consumed"])
 		last_daily_freeze_earned = bool(sr["freeze_earned"])
 
+		if not already_claimed:
+			_record_progress({"daily_wins":1})
 		last_stage_bonus = 500
 		last_stage_stones = 0
 		score += last_stage_bonus
-		if score > best_score:
+		if not replaying and score > best_score:
 			best_score = score
 			new_best_flag = true
 		if already_claimed:
@@ -1454,7 +1791,7 @@ func _complete_stage() -> void:
 		board_flash_col = Color("FFD86B")
 		board_flash_alpha = 0.85
 		for ci in range(5):
-			_spawn_burst(Vector2(randf_range(90.0, VIEW_W - 90.0), randf_range(260.0, 560.0)), _theme_color(ci), 14)
+			_spawn_burst(Vector2(motion.rng.randf_range(90.0, VIEW_W - 90.0), motion.rng.randf_range(260.0, 560.0)), _theme_color(ci), 14)
 		dragging_slot = -1
 		power_mode = PowerMode.NONE
 		undo_snapshot = {}
@@ -1463,14 +1800,20 @@ func _complete_stage() -> void:
 		_clear_daily_run()
 		return
 
+	var extra := _rate_stage()
+	if replaying:
+		_end_replay(true)
+		return
+	_finish_world_trial()
 	var bonus: int = (250 + stage * 50) * (2 if is_challenge_stage else 1)
+	_record_progress({"stages":1})
 	last_stage_bonus = bonus
-	last_stage_coins = (10 + stage * 2) * (2 if is_challenge_stage else 1)
+	last_stage_coins = mini(34,10 + stage * 2) * (2 if is_challenge_stage else 1) + extra
 	last_stage_coins_doubled = false
 	last_stage_chest = (stage % 3 == 0)
 	score += bonus
 	coins += last_stage_coins
-	if score > best_score:
+	if not replaying and score > best_score:
 		best_score = score
 		new_best_flag = true
 
@@ -1479,7 +1822,11 @@ func _complete_stage() -> void:
 		last_stage_coins += 30
 		# Grant +1 of whichever power-up is lowest so Bombs & Shuffles stay valuable!
 		var p_txt: String = "+1 SMASH"
-		if smash_count <= bomb_count and smash_count <= shuffle_count and smash_count < MAX_SMASH:
+		if mini(smash_count,mini(bomb_count,shuffle_count)) >= 3:
+			p_txt = "+10 COINS"
+			coins += 10
+			last_stage_coins += 10
+		elif smash_count <= bomb_count and smash_count <= shuffle_count and smash_count < MAX_SMASH:
 			smash_count += 1
 			p_txt = "+1 SMASH"
 		elif bomb_count <= shuffle_count and bomb_count < MAX_BOMB:
@@ -1505,12 +1852,12 @@ func _complete_stage() -> void:
 	board_flash_alpha = 0.80
 	_spawn_shockwave(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5), board_flash_col, 290.0, 0.58)
 	for ci in range(5):
-		_spawn_burst(Vector2(randf_range(90.0, VIEW_W - 90.0), randf_range(260.0, 560.0)), _theme_color(ci), 12)
+		_spawn_burst(Vector2(motion.rng.randf_range(90.0, VIEW_W - 90.0), motion.rng.randf_range(260.0, 560.0)), _theme_color(ci), 12)
 
 	var cracked: int = 0
 	for y in range(GRID_SIZE):
 		for x in range(GRID_SIZE):
-			if cracked >= 2:
+			if cracked >= (2 if stage < 10 else 1):
 				break
 			if grid[y][x] != null and bool(grid[y][x].get("stone", false)):
 				_spawn_burst(_cell_center(x, y), Color("8E98B5"), 10)
@@ -1522,13 +1869,18 @@ func _complete_stage() -> void:
 	power_mode = PowerMode.NONE
 	undo_snapshot = {}
 	_setup_stage(stage + 1, false)
+	if tray.count(null) == tray.size():
+		_refill_tray()
 	_update_tray_fit()
+	_ensure_playable_deal()
 	state = State.STAGE_CLEAR
 	if monet != null:
 		monet.track_rv_offer("double_stage_coins")
 	_save_classic_run()
 
 func _grant_charge_coin_bonus() -> void:
+	if replaying:
+		return
 	coins += 5
 	sfx.coin()
 	_spawn_float_text(Vector2(VIEW_W * 0.5, 682.0), "CHARGE FULL! +5 COINS", Color("FFD86B"), 18)
@@ -1583,7 +1935,7 @@ func _cell_center(x: int, y: int) -> Vector2:
 	return Vector2(BOARD_POS.x + x * STEP + CELL_SIZE * 0.5, BOARD_POS.y + y * STEP + CELL_SIZE * 0.5)
 
 func _slot_rect(slot: int) -> Rect2:
-	return Rect2(TRAY_START_X + slot * (TRAY_SLOT_W + TRAY_GAP), TRAY_Y, TRAY_SLOT_W, TRAY_H)
+	return Rect2(TRAY_START_X + slot * (TRAY_SLOT_W + TRAY_GAP), TRAY_Y + vertical_room * 0.2, TRAY_SLOT_W, TRAY_H + vertical_room * 0.5)
 
 func _can_place(g: Array, cells: Array, ax: int, ay: int) -> bool:
 	for c in cells:
@@ -1613,7 +1965,7 @@ func _pick_smart_color() -> int:
 			if grid[y][x] != null and not bool(grid[y][x].get("stone", false)):
 				counts[grid[y][x]["color"]] += 1
 				total += 1
-	if total >= 4 and _r_float() < 0.62:
+	if total >= 4 and _r_float() < (0.62 if stage < 6 or is_daily_mode else 0.52):
 		var pick: int = _r_int(total)
 		var acc: int = 0
 		for c in range(GameData.COLORS.size()):
@@ -1622,15 +1974,56 @@ func _pick_smart_color() -> int:
 				return c
 	return _r_int(GameData.COLORS.size())
 
-func _refill_tray() -> void:
-	var any_fit: bool = false
-	for i in range(3):
+func _can_hold() -> bool:
+	if hold_used or tray.count(null) == tray.size():
+		return false
+	return _can_piece_fit_anywhere(grid, [Vector2i.ZERO] if held_piece == null else held_piece.cells) or _has_any_playable_move()
+
+func _hold(slot: int) -> bool:
+	hold_selecting = false
+	if state != State.PLAYING or slot < 0 or slot >= tray.size() or tray[slot] == null or not _can_hold():
+		return false
+	# Do not trade away the only live move for a blocked reserve.
+	if held_piece != null and not _can_piece_fit_anywhere(grid, held_piece.cells):
+		var other_fits := false
+		for i in range(3):
+			if i != slot and tray[i] != null and tray[i].can_fit:
+				other_fits = true
+		if not other_fits:
+			_spawn_float_text(_slot_rect(slot).get_center(), "NO FIT", Color("FFD86B"), 16)
+			return false
+	_capture_undo_snapshot()
+	motion.hold_slot = slot
+	motion.hold_time = 0.26 if not reduced_motion else 0.0
+	var outgoing: Dictionary = tray[slot]
+	if held_piece == null:
+		_refill_tray([slot])
+	else:
+		tray[slot] = held_piece
+		tray[slot].scale = 0.15
+	held_piece = outgoing
+	hold_used = true
+	first_move_guide = false
+	dragging_slot = -1
+	power_mode = PowerMode.NONE
+	snap_back.clear()
+	preview.clear()
+	_update_tray_fit()
+	sfx.pickup()
+	_save_game(true)
+	return true
+
+func _refill_tray(slots: Array = [0, 1, 2]) -> void:
+	if slots.size() == 3 and not reduced_motion:
+		motion.tray_time = 0.31
+	if tray.count(null) == tray.size():
+		hold_used = false
+		hold_selecting = false
+	for i in slots:
 		var shape: Array[Vector2i] = GameData.pick_seeded_shape(daily_rng) if is_daily_mode else GameData.pick_stage_shape(stage)
 		var color: int = _r_int(GameData.COLORS.size()) if is_daily_mode else _pick_smart_color()
 		var bounds: Vector2i = GameData.get_bounds(shape)
 		var fit: bool = _can_piece_fit_anywhere(grid, shape)
-		if fit:
-			any_fit = true
 		tray[i] = {
 			"cells": shape,
 			"color": color,
@@ -1638,27 +2031,27 @@ func _refill_tray() -> void:
 			"can_fit": fit,
 			"scale": 0.05,
 		}
-	# Escalating tension curve (100% deterministic in Daily Mode via _r_float / _pick_smart_color!)
-	var rescue_chance: float = 1.0 if stage <= 2 else (0.55 if stage <= 5 else 0.25)
-	if not any_fit and _r_float() < rescue_chance:
-		var fallbacks: Array = [
-			[Vector2i(0, 0), Vector2i(1, 0)],
-			[Vector2i(0, 0), Vector2i(0, 1)],
-			[Vector2i(0, 0)],
-		]
-		for fb in fallbacks:
-			if _can_piece_fit_anywhere(grid, fb):
-				var arr: Array[Vector2i] = []
-				for c in fb:
-					arr.append(c)
-				tray[1] = {
-					"cells": arr,
-					"color": _pick_smart_color(),
-					"bounds": GameData.get_bounds(arr),
-					"can_fit": true,
-					"scale": 0.05,
-				}
-				break
+	_ensure_playable_deal(slots)
+
+func _ensure_playable_deal(slots: Array = [0, 1, 2]) -> void:
+	if _has_any_playable_move():
+		return
+	var slot := -1
+	for i in [1, 0, 2]:
+		if slots.has(i) and tray[i] != null:
+			slot = i
+			break
+	if slot < 0:
+		return
+	for offset in [Vector2i.RIGHT, Vector2i.DOWN, Vector2i.ZERO]:
+		var cells: Array[Vector2i] = [Vector2i.ZERO]
+		if offset != Vector2i.ZERO:
+			cells.append(offset)
+		if _can_piece_fit_anywhere(grid, cells):
+			tray[slot]["cells"] = cells
+			tray[slot]["bounds"] = GameData.get_bounds(cells)
+			tray[slot]["can_fit"] = true
+			return
 
 func _copy_grid(src: Array) -> Array:
 	var out: Array = []
@@ -1679,9 +2072,29 @@ func _copy_grid(src: Array) -> Array:
 		out.append(row)
 	return out
 
-func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dictionary:
-	var g: Array = grid if mutate_real else _copy_grid(grid)
+# The opening Fever drop matches the most adjacent gems, favoring specials.
+func _wild_color(placed: Array, original: int) -> int:
+	var weights := {}
+	var best := original
+	for p in placed:
+		for dir in Reaction.DIRS:
+			var n: Vector2i = p + dir
+			if not _in_bounds(n.x, n.y):
+				continue
+			var t = grid[n.y][n.x]
+			if t == null or t.stone or t.ice:
+				continue
+			weights[t.color] = weights.get(t.color, 0) + t.tier
+			if weights[t.color] > weights.get(best, 0):
+				best = t.color
+	return best
+
+func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool, lesson: Array = []) -> Dictionary:
+	if lesson.is_empty() and fever_moves == FEVER_LENGTH and fever_extensions == 0:
+		color = _wild_color(placed_cells, color)
+	var g: Array = lesson if not lesson.is_empty() else (grid if mutate_real else _copy_grid(grid))
 	var result: Dictionary = {
+		"color": color,
 		"fuses": [],
 		"completed_rows": [],
 		"completed_cols": [],
@@ -1732,6 +2145,7 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 		frontier.append(p)
 
 	var overload_queue: Array[Vector2i] = []
+	var fused_pairs := {}
 	var fuse_guard: int = 0
 	var dirs: Array[Vector2i] = [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
 
@@ -1756,7 +2170,10 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 						visited[nb] = true
 						q.append(nb)
 
-		if comp.size() >= 3:
+		# A drop must connect to a gem already on the board. All current
+		# pieces are connected and monochrome, so their whole footprint
+		# belongs to this component before its first collapse.
+		if comp.size() >= 3 and comp.size() > placed_cells.size():
 			# Fusing next to any ICE tile melts its frost!
 			for cp in comp:
 				for d in dirs:
@@ -1770,11 +2187,12 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 						if not result["ice_cracked_cells"].has(ice_nb):
 							result["ice_cracked_cells"].append(ice_nb)
 			var max_tier: int = 1
+			var second_tier := 1
 			var defused_here: int = 0
 			for cp in comp:
 				var ct: int = int(g[cp.y][cp.x]["tier"])
-				if ct > max_tier:
-					max_tier = ct
+				second_tier = maxi(second_tier, mini(max_tier, ct))
+				max_tier = maxi(ct, max_tier)
 				if int(g[cp.y][cp.x].get("hazard", 0)) > 0:
 					defused_here += 1
 
@@ -1801,8 +2219,14 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 
 			var is_mega: bool = comp.size() >= 5 and max_tier == 1
 			var new_tier: int = 3 if is_mega else (max_tier + 1)
+			var pair := Reaction.pair_name(max_tier, second_tier)
 			var is_overload: bool = new_tier > 3
-			if is_overload:
+			if pair != "":
+				fused_pairs[anchor] = pair
+				new_tier = max_tier
+				g[anchor.y][anchor.x]["tier"] = new_tier
+				overload_queue.append(anchor)
+			elif is_overload:
 				new_tier = 3
 				g[anchor.y][anchor.x]["tier"] = 3
 				overload_queue.append(anchor)
@@ -1823,57 +2247,20 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 				"mega": is_mega,
 			})
 
-	var to_clear: Dictionary = {}
-	var clear_q: Array[Vector2i] = []
+	var initial := overload_queue
 	for ry in full_rows:
 		for x in range(GRID_SIZE):
-			var pos := Vector2i(x, ry)
-			if g[pos.y][pos.x] != null and not to_clear.has(pos):
-				to_clear[pos] = true
-				clear_q.append(pos)
+			initial.append(Vector2i(x, ry))
 	for cx in full_cols:
 		for y in range(GRID_SIZE):
-			var pos := Vector2i(cx, y)
-			if g[pos.y][pos.x] != null and not to_clear.has(pos):
-				to_clear[pos] = true
-				clear_q.append(pos)
-	for ov in overload_queue:
-		if g[ov.y][ov.x] != null and not to_clear.has(ov):
-			to_clear[ov] = true
-			clear_q.append(ov)
-
-	var processed_triggers: Dictionary = {}
-	while clear_q.size() > 0:
-		var pos: Vector2i = clear_q.pop_front()
-		if g[pos.y][pos.x] == null:
-			continue
-		var tile: Dictionary = g[pos.y][pos.x]
-		if bool(tile.get("stone", false)):
-			continue
-		var t_tier: int = tile["tier"]
-		var t_color: int = tile["color"]
-
-		if t_tier == 2 and not processed_triggers.has(pos):
-			processed_triggers[pos] = true
-			result["zap_sources"].append(pos)
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					var nb := Vector2i(pos.x + dx, pos.y + dy)
-					if _in_bounds(nb.x, nb.y) and g[nb.y][nb.x] != null and not to_clear.has(nb):
-						to_clear[nb] = true
-						clear_q.append(nb)
-		elif t_tier == 3 and not processed_triggers.has(pos):
-			processed_triggers[pos] = true
-			result["nova_sources"].append(pos)
-			if not result["nova_colors"].has(t_color):
-				result["nova_colors"].append(t_color)
-			for yy in range(GRID_SIZE):
-				for xx in range(GRID_SIZE):
-					var nb := Vector2i(xx, yy)
-					if g[yy][xx] != null and not bool(g[yy][xx].get("stone", false)) and g[yy][xx]["color"] == t_color and not to_clear.has(nb):
-						to_clear[nb] = true
-						clear_q.append(nb)
-
+			initial.append(Vector2i(cx, y))
+	var chain := Reaction.new()
+	chain.resolve(g, initial, fever_active and lesson.is_empty(), fused_pairs)
+	result["chain"] = chain
+	result["zap_sources"] = chain.diamonds
+	result["nova_sources"] = chain.stars
+	result["nova_colors"] = chain.colors
+	var to_clear := chain.hits
 	for pos in to_clear.keys():
 		if g[pos.y][pos.x] != null and bool(g[pos.y][pos.x].get("ice", false)):
 			# 2-hit ICE absorbs the line/blast hit by melting its crystal shield!
@@ -1886,13 +2273,15 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 				result["ice_cracked_cells"].append(pos)
 		else:
 			result["cleared_cells"].append(pos)
+			if g[pos.y][pos.x].get("stone",false):
+				result["broken_stones"] = result.get("broken_stones",0)+1
+			if int(g[pos.y][pos.x].get("hazard", 0)) > 0:
+				result["defused_count"] += 1
 
 	if mutate_real:
 		result["cleared_info"] = []
 		for pos in result["cleared_cells"]:
 			if g[pos.y][pos.x] != null:
-				if int(g[pos.y][pos.x].get("hazard", 0)) > 0:
-					result["defused_count"] += 1
 				result["cleared_info"].append({
 					"pos": pos,
 					"color": g[pos.y][pos.x]["color"],
@@ -1901,7 +2290,171 @@ func _evaluate_move(placed_cells: Array, color: int, mutate_real: bool) -> Dicti
 				})
 				g[pos.y][pos.x] = null
 
+	result["points"] = _placement_points(result, placed_cells.size())
 	return result
+
+# Preview and commit use the same pre-move combo, bounty and Fever state.
+func _placement_points(move: Dictionary, size: int) -> int:
+	var points: int = size * 5 + move.defused_count * 90 + move.ice_cracked_cells.size() * 45
+	for i in range(move.fuses.size()):
+		var fuse: Dictionary = move.fuses[i]
+		var mult: int = 2 if _is_bounty_unlocked() and fuse.color == bounty_color else 1
+		points += fuse.absorbed.size() * 35 * fuse.new_tier * (i + 1) * mult
+	if not move.cleared_cells.is_empty():
+		var superfuse: bool = not move.fuses.is_empty()
+		var next_combo := combo + (2 if superfuse else 1)
+		var mult := (1.0 + (next_combo - 1) * 0.35) * (1.5 if superfuse else 1.0)
+		points += roundi((move.lines_count * move.lines_count * 100 + move.cleared_cells.size() * 20) * mult)
+		points += move.nova_sources.size() * 250
+	return _reaction_score(points, move.chain)
+
+func _reaction_score(base: int, chain: Reaction) -> int:
+	return int(round(base * chain.multiplier() * (2 if fever_active else 1)))
+
+func _record_progress(event: Dictionary) -> void:
+	if not is_daily_mode:
+		for k in ["moves","fusions","lines","fever"]:
+			stage_stats[k] = int(stage_stats.get(k,0))+int(event.get(k,0))
+		stage_stats.chain = maxi(stage_stats.get("chain",0),event.get("chain",0))
+		if replaying:
+			return
+	if event.has("moves"):
+		growth.played(event,is_daily_mode)
+	var level := progress.level()
+	var badges := progress.unlocked.size()
+	run_xp += progress.record(event, GameData.get_today_key())
+	if progress.level() > level:
+		motion.notify_reward("Level %d" % progress.level(),progress.title(),true)
+		sfx.chest_open()
+	if badges < progress.unlocked.size():
+		var keys := progress.unlocked.keys()
+		for b in progress.BADGES:
+			if keys.find(b[0]) >= badges:
+				motion.notify_reward(b[1],"Achievement   +%d XP" % b[4])
+		sfx.coin()
+
+func _advance_fever(charge: int, chain: Reaction) -> void:
+	if fever_active:
+		fever_moves -= 1
+		if (chain.depth >= 3 or not chain.pairs.is_empty()) and fever_extensions < 2:
+			fever_extensions += 1
+			sfx.fever_extension()
+			fever_moves += 1
+			_spawn_float_text(Vector2(270, 118), "FEVER +1 MOVE", Color("FFD86B"), 16)
+		return
+	fever_charge += charge + mini(2, maxi(0, chain.depth - 1))
+	if fever_charge >= FEVER_THRESHOLD:
+		fever_charge = 0
+		fever_moves = FEVER_LENGTH
+		fever_extensions = 0
+		sfx.fever()
+		board_flash_col = Color("FFD86B")
+		board_flash_alpha = 0.72
+		_spawn_float_text(BOARD_FRAME_RECT.get_center(), "FEVER! 5 MOVES AT x2", Color("FFE68A"), 26)
+		_spawn_shockwave(BOARD_FRAME_RECT.get_center(), Color("FFD86B"), 270.0, 0.55)
+		shake_mag = maxf(shake_mag, 8.0)
+
+func _reset_visuals() -> void:
+	_reset_choices()
+	motion.cancel()
+	for group in [particles,lightning_arcs,refract_waves,shockwaves,fly_tiles,vfx_bursts,beams,goal_orbs,float_texts,fever_embers]:
+		group.clear()
+	board_flash_alpha = 0
+	hitstop_timer = 0
+	shake_mag = 0
+	current_shake = Vector2.ZERO
+
+func _line_impact(combo_value: int, rows: Array, cols: Array) -> void:
+	sfx.line_clear(combo_value)
+	for ry in rows:
+		_spawn_line_beam(
+			Vector2(BOARD_POS.x, BOARD_POS.y + ry * STEP + CELL_SIZE * 0.5),
+			Vector2(BOARD_POS.x + BOARD_W, BOARD_POS.y + ry * STEP + CELL_SIZE * 0.5),
+			Color(1, 1, 1, 0.9), 26.0
+		)
+	for cx in cols:
+		_spawn_line_beam(
+			Vector2(BOARD_POS.x + cx * STEP + CELL_SIZE * 0.5, BOARD_POS.y),
+			Vector2(BOARD_POS.x + cx * STEP + CELL_SIZE * 0.5, BOARD_POS.y + BOARD_W),
+			Color(1, 1, 1, 0.9), 26.0
+		)
+
+func _fusion_impact(pos: Vector2, tint: Color, tier: int) -> void:
+	sfx.fuse(tier)
+	_spawn_shockwave(pos,tint,78+18*tier,0.36)
+	if tier >= 2:
+		_spawn_refract_wave(pos,96+24*tier,0.34,0.44,0.55)
+	_spawn_burst(pos,tint,14+4*tier)
+	_trigger_board_ripple(pos,6.5+2*tier)
+
+func _wave_impact(pos: Vector2, targets: Array, color: int, sound: bool) -> void:
+	if color < 0:
+		if sound:
+			sfx.zap()
+		_spawn_bomb_blast(pos,true)
+	else:
+		if sound:
+			sfx.nova()
+			if not reduced_motion:
+				board_flash_col = Color("E8F4FF")
+				board_flash_alpha = 0.66
+				shake_mag = maxf(shake_mag,7.5)
+				hitstop_timer = 0.016
+		_spawn_nova_burst(pos,targets,color)
+
+func _pair_impact(p: Vector2i, kind: String) -> void:
+	var center := _cell_center(p.x,p.y)
+	if kind == Reaction.CROSS:
+		_spawn_line_beam(_cell_center(0,p.y),_cell_center(GRID_SIZE-1,p.y),Color("FFDA65"),25)
+		_spawn_line_beam(_cell_center(p.x,0),_cell_center(p.x,GRID_SIZE-1),Color("FFDA65"),25)
+	elif kind == Reaction.BURST:
+		for i in 6:
+			var dir := Vector2.from_angle(i*TAU/6)
+			_spawn_lightning_arc(center,center+dir*115,Color("D8ACFF"),0.3,4)
+	else:
+		for i in 5:
+			_spawn_shockwave(center,_theme_color(i),170+i*53,0.35+i*0.065)
+
+func _play_reaction(chain: Reaction, lead := 0.0) -> void:
+	var sounds := {}
+	# Sound follows the same capped delays as the visual impacts.
+	var waves := {}
+	for cell in chain.hits:
+		var wave := mini(5, int(chain.hits[cell]))
+		if wave > 1 and not waves.has(wave):
+			waves[wave] = true
+			motion.later(lead + chain.delay(cell), sfx.chain_wave.bind(wave))
+	if not chain.stars.is_empty():
+		total_novas += chain.stars.size()
+		_record_first_nova_if_needed()
+	for p in chain.diamonds + chain.stars:
+		var delay: float = lead+chain.delay(p)
+		var targets := []
+		var color: int = chain.star_colors.get(p,-1)
+		if color >= 0:
+			for t in chain.hits:
+				if t != p and (chain.hits[t] > chain.hits[p] or chain.stars.size() == 1):
+					targets.append(_cell_center(t.x,t.y))
+		var key := Vector2i(chain.hits[p],int(color>=0))
+		motion.later(delay,_wave_impact.bind(_cell_center(p.x,p.y),targets,color,not sounds.has(key)))
+		sounds[key] = true
+	for p in chain.pairs:
+		motion.later(lead+chain.delay(p),_pair_impact.bind(p,chain.pairs[p]))
+	if chain.depth > 0:
+		motion.later(lead+0.16,_spawn_float_text.bind(BOARD_FRAME_RECT.get_center()-Vector2(0,178),chain.label(),Color("FFE68A"),23))
+
+func _clear_visual(chain: Reaction, pos: Vector2i, color: int, tier: int, lead: float, ice := false, stone := false) -> void:
+	if reduced_motion:
+		return
+	var delay := lead + chain.delay(pos)
+	if not stone:
+		motion.ghosts.append({"pos":pos,"color":color,"tier":tier,"end":motion.clock+delay+0.135,"ice":ice})
+	var cp := _cell_center(pos.x,pos.y)
+	if ice:
+		motion.later(delay+0.055,_spawn_ice_shatter.bind(cp))
+		motion.later(delay+0.055,_spawn_shockwave.bind(cp,Color("80E8FF"),62,0.34))
+	else:
+		motion.later(delay+0.055,_spawn_burst.bind(cp,Color("7F89A8") if stone else _theme_color(color),7+tier*3))
 
 func _commit_move(slot: int, anchor: Vector2i) -> void:
 	_capture_undo_snapshot()
@@ -1910,11 +2463,17 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 	for c in piece["cells"]:
 		placed_cells.append(Vector2i(anchor.x + c.x, anchor.y + c.y))
 	var color: int = piece["color"]
+	motion.last_move = []
+	motion.ghosts.clear()
+	motion.pulse = 0.24
+	motion.landing = placed_cells
+	for c in placed_cells:
+		motion.last_move.append([_cell_center(c.x,c.y),_slot_rect(slot).get_center()+Vector2(c-anchor)*17,color])
 
 	tray[slot] = null
 	first_move_guide = false
 	run_turns += 1
-	sfx.drop()
+	sfx.drop(placed_cells.size(), fever_active)
 
 	var res: Dictionary = _evaluate_move(placed_cells, color, true)
 	var fuses: Array = res["fuses"]
@@ -1934,14 +2493,7 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 		combo_grace = 1
 		if combo > best_combo:
 			best_combo = combo
-		if combo >= FEVER_THRESHOLD and not fever_active:
-			fever_active = true
-			sfx.fever()
-			board_flash_col = Color("FFD86B")
-			board_flash_alpha = 0.72
-			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.34), "FEVER MODE! x2 SCORE", Color("FFE68A"), 27)
-			_spawn_shockwave(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5), Color("FFD86B"), 270.0, 0.55)
-			shake_mag = maxf(shake_mag, 8.0)
+
 	else:
 		quiet_streak += 1
 		if combo > 0 and combo_grace > 0:
@@ -1950,11 +2502,9 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 		else:
 			combo = 0
 			combo_grace = 0
-			fever_active = false
 
-	var fever_mult: float = 2.0 if fever_active else 1.0
-	var charge_mult: int = 1 # Fever doubles score, not free coin inflation!
-	var gained: int = placed_cells.size() * 5
+	var chain: Reaction = res.chain
+	var gained: int = res.points
 	var center_pos: Vector2 = _cell_center(anchor.x, anchor.y)
 
 	if fuses.size() > 0:
@@ -1967,6 +2517,8 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 			var f_col: Color = _theme_color(f["color"])
 			var absorbed_list: Array = f["absorbed"]
 			for ab in absorbed_list:
+				if reduced_motion:
+					break
 				fly_tiles.append({
 					"from": _cell_center(ab.x, ab.y),
 					"to": anc_pos,
@@ -1975,108 +2527,51 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 					"t": 0.0,
 					"dur": 0.19,
 				})
-			_spawn_shockwave(anc_pos, f_col, 78.0 + f["new_tier"] * 18.0, 0.36)
-			if int(f["new_tier"]) >= 2:
-				_spawn_refract_wave(anc_pos, 96.0 + float(f["new_tier"]) * 24.0, 0.34, 0.44, 0.55)
-			_spawn_burst(anc_pos, f_col, 14 + f["new_tier"] * 4)
-			_trigger_board_ripple(anc_pos, 6.5 + float(f["new_tier"]) * 2.0)
+			motion.later(0.19,_fusion_impact.bind(anc_pos,f_col,int(f.new_tier)))
 			var is_bounty: bool = _is_bounty_unlocked() and (int(f["color"]) == bounty_color)
-			var bounty_mult: float = 2.0 if is_bounty else 1.0
-			gained += int(round(absorbed_list.size() * 35 * int(f["new_tier"]) * chain_idx * fever_mult * bounty_mult))
 			if _is_charge_unlocked():
-				_grant_fuse_charge(absorbed_list.size() * charge_mult + (2 if is_bounty else 0))
+				_grant_fuse_charge(absorbed_list.size() + (2 if is_bounty else 0))
 
 			if is_bounty:
 				_spawn_float_text(anc_pos + Vector2(0, -34), "BOUNTY x2!", _theme_color(bounty_color).lightened(0.45), 18)
 				_rotate_bounty_color()
 
-			if f["overload"]:
+			if chain.pairs.has(anc):
+				continue
+			elif f["overload"]:
 				_record_first_nova_if_needed()
-				sfx.fuse(4)
 				board_flash_col = Color.WHITE
 				board_flash_alpha = 0.80
 				_spawn_float_text(anc_pos + Vector2(0, -16), "OVERLOAD NOVA!", Color.WHITE, 25)
 			elif bool(f.get("mega", false)):
-				sfx.fuse(3)
-				_spawn_float_text(anc_pos + Vector2(0, -16), "MEGA 5+ -> T3!", Color("FFE68A"), 24)
-				_trigger_tip("t3", "T3 STAR! Feed or clear this Star in a line for a COLOR NOVA!")
+				_spawn_float_text(anc_pos + Vector2(0, -16), "Prism Star!", Color("FFE68A"), 24)
+				_trigger_tip("t3", "Fuse a Star to clear its color.")
 			elif chain_idx >= 2:
-				sfx.fuse(int(f["new_tier"]))
 				_spawn_float_text(anc_pos + Vector2(0, -14), "CHAIN x%d!" % chain_idx, Color("FFE48A"), 24)
 			else:
-				sfx.fuse(int(f["new_tier"]))
-				_spawn_float_text(anc_pos + Vector2(0, -12), "FUSE T%d!" % int(f["new_tier"]), f_col.lightened(0.35), 21)
+				motion.later(0.19,_spawn_float_text.bind(anc_pos+Vector2(0,-25),"Diamond!" if f.new_tier == 2 else "Prism Star!",f_col.lightened(0.35),21))
 				if int(f["new_tier"]) == 2:
-					_trigger_tip("t2", "T2 DIAMOND! Clear it in a row or column for a 3x3 BLAST!")
+					_trigger_tip("t2", "Clear a Diamond for a 3x3 blast.")
 				elif int(f["new_tier"]) >= 3:
-					_trigger_tip("t3", "T3 STAR! Feed or clear this Star in a line for a COLOR NOVA!")
+					_trigger_tip("t3", "Fuse a Star to clear its color.")
 		shake_mag = maxf(shake_mag, 4.0 + float(fuses.size()) * 1.8)
 
 	if cleared_info.size() > 0:
-		var line_bonus: int = lines_count * lines_count * 100
-		var cell_bonus: int = cleared_info.size() * 20
-		var combo_mult: float = (1.0 + float(maxi(0, combo - 1)) * 0.35) * fever_mult
 		if is_superfuse:
-			combo_mult *= 1.5
 			if _is_charge_unlocked():
 				_grant_fuse_charge(2)
 			board_flash_col = Color("FFE68A")
 			board_flash_alpha = maxf(board_flash_alpha, 0.55)
 			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.24), "SUPERFUSE! x1.5", Color("FFE68A"), 28)
-		gained += int(round((line_bonus + cell_bonus) * combo_mult))
 
 		for ci in cleared_info:
-			var cp: Vector2 = _cell_center(ci["pos"].x, ci["pos"].y)
-			var pcol: Color = Color("7F89A8") if bool(ci.get("stone", false)) else _theme_color(ci["color"])
-			_spawn_burst(cp, pcol, 7 + ci["tier"] * 3)
+			_clear_visual(chain,ci.pos,ci.color,ci.tier,0.20 if is_superfuse else 0.0,false,ci.stone)
 
 		if lines_count > 0:
-			sfx.line_clear(combo)
-			for ry in res["completed_rows"]:
-				_spawn_line_beam(
-					Vector2(BOARD_POS.x, BOARD_POS.y + ry * STEP + CELL_SIZE * 0.5),
-					Vector2(BOARD_POS.x + BOARD_W, BOARD_POS.y + ry * STEP + CELL_SIZE * 0.5),
-					Color(1, 1, 1, 0.9), 26.0
-				)
-			for cx in res["completed_cols"]:
-				_spawn_line_beam(
-					Vector2(BOARD_POS.x + cx * STEP + CELL_SIZE * 0.5, BOARD_POS.y),
-					Vector2(BOARD_POS.x + cx * STEP + CELL_SIZE * 0.5, BOARD_POS.y + BOARD_W),
-					Color(1, 1, 1, 0.9), 26.0
-				)
+			motion.later(0.2 if is_superfuse else 0.0,_line_impact.bind(combo,res.completed_rows,res.completed_cols))
 
-		for zs in zap_sources:
-			var zp: Vector2 = _cell_center(zs.x, zs.y)
-			_spawn_bomb_blast(zp, true)
-			sfx.zap()
-			_spawn_float_text(zp + Vector2(0, -22), "3x3 BLAST!", Color("FFE070"), 23)
-
-		if nova_sources.size() > 0:
-			total_novas += nova_sources.size()
-			_record_first_nova_if_needed()
-			sfx.nova()
-			board_flash_col = Color("E8F4FF")
-			board_flash_alpha = 0.78
-			var fallback_col: int = int(res["nova_colors"][0]) if res["nova_colors"].size() > 0 else 0
-			for ns in nova_sources:
-				var np: Vector2 = _cell_center(ns.x, ns.y)
-				var n_col: int = fallback_col
-				for ci in cleared_info:
-					if ci["pos"] == ns:
-						n_col = int(ci["color"])
-						break
-				var nova_targets: Array[Vector2] = []
-				for ci in cleared_info:
-					var tp: Vector2 = _cell_center(ci["pos"].x, ci["pos"].y)
-					if np.distance_to(tp) > 10.0 and (int(ci["color"]) == n_col or nova_sources.size() == 1):
-						nova_targets.append(tp)
-				_spawn_nova_burst(np, nova_targets, n_col)
-			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.44), "COLOR NOVA!", Color.WHITE, 33)
-			gained += int(round(nova_sources.size() * 250 * fever_mult))
-			shake_mag = maxf(shake_mag, 10.5)
-			hitstop_timer = maxf(hitstop_timer, 0.022)
-		else:
-			shake_mag = maxf(shake_mag, 3.8 + float(lines_count) * 1.8 + float(zap_sources.size()) * 2.2)
+		_play_reaction(chain,0.20 if is_superfuse else 0.0)
+		shake_mag = maxf(shake_mag, 3.8 + float(lines_count) * 1.8 + float(zap_sources.size()) * 2.2)
 
 		if lines_count >= 4:
 			_spawn_float_text(center_pos + Vector2(0, -56), "QUAD CLEAR!", Color("FF9CE6"), 27)
@@ -2095,21 +2590,40 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 
 	if defused_now > 0:
 		total_defused += defused_now
-		gained += defused_now * 90
 		sfx.defuse()
 		_spawn_float_text(center_pos + Vector2(0, -48), "DEFUSED +%d!" % (defused_now * 90), Color("7CFFCD"), 20)
 
 	if ice_cracked.size() > 0:
 		total_ice_cracked += ice_cracked.size()
-		gained += ice_cracked.size() * 45
-		sfx.ice_crack()
+		motion.later(0.255 if is_superfuse else 0.055,sfx.ice_crack)
 		for ic in ice_cracked:
-			var ip: Vector2 = _cell_center(ic.x, ic.y)
-			_spawn_ice_shatter(ip)
-			_spawn_shockwave(ip, Color("80E8FF"), 62.0, 0.34)
+			if chain.hits.has(ic):
+				_clear_visual(chain,ic,0,1,0.20 if is_superfuse else 0.0,true)
+			else:
+				_spawn_ice_shatter(_cell_center(ic.x,ic.y))
 		_spawn_float_text(center_pos + Vector2(0, -30), "ICE SHATTERED x%d!" % ice_cracked.size(), Color("99F2FF"), 19)
 
 	_add_score(gained, center_pos + Vector2(0, 4))
+	var was_fever := fever_active
+	if was_fever:
+		motion.fever_score += gained
+		motion.fever_chains += int(chain.depth > 1)
+		motion.fever_novas += nova_sources.size()
+	_advance_fever(2 if is_superfuse else (1 if did_action else 0), chain)
+	if was_fever and fever_moves == 1:
+		sfx.tick()
+		_spawn_float_text(Vector2(270,180),"FINAL FEVER MOVE",Ui.GOLD,19)
+	if was_fever and not fever_active:
+		motion.notify_reward("Fever  +%s" % Ui.number(motion.fever_score),"%d chains   •   %d Novas" % [motion.fever_chains,motion.fever_novas])
+	if not was_fever and fever_active:
+		motion.fever_score = 0
+		motion.fever_chains = 0
+		motion.fever_novas = 0
+		motion.fever_time = 0.7
+	_record_progress({"moves":1, "runs":int(run_turns == 1), "tiles":placed_cells.size(),
+		"fusions":fuses.size(), "lines":lines_count, "combo":combo,
+		"fever":int(fever_active and not was_fever), "chain":chain.depth, "pairs":chain.pairs.size(),
+		"novas":nova_sources.size(), "defused":defused_now, "ice":ice_cracked.size()})
 
 	var exclude_tick: Dictionary = {}
 	for p in placed_cells:
@@ -2123,6 +2637,15 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 		if _tag_random_hazards(1, maxi(5, 8 - int(stage / 3))) > 0:
 			_spawn_float_text(Vector2(VIEW_W * 0.5, 110.0), "HAZARD ADDED!", Color("FF8C6B"), 15)
 
+	if stage_goal_kind == "stone":
+		var broken := 0
+		for tile in cleared_info:
+			broken += int(tile.stone)
+		_advance_stage_progress("stone",broken,center_pos)
+	elif stage_goal_kind == "survive":
+		_advance_stage_progress("survive",1,center_pos)
+	elif stage_goal_kind == "chain" and chain.depth >= 2:
+		_advance_stage_progress("chain",1,center_pos)
 	if fuses.size() > 0:
 		_advance_stage_progress("fuse", fuses.size(), center_pos)
 	if defused_now > 0:
@@ -2134,13 +2657,12 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 	if nova_sources.size() > 0:
 		_advance_stage_progress("nova", nova_sources.size(), center_pos)
 
-	if tray[0] == null and tray[1] == null and tray[2] == null:
-		_refill_tray()
-	_update_tray_fit()
-
 	if state == State.PLAYING:
 		_ensure_stage_targets_exist()
-		_update_tray_fit()
+		if tray.count(null) == tray.size():
+			_refill_tray()
+		else:
+			_update_tray_fit()
 		_check_game_over()
 		if state == State.PLAYING:
 			if is_daily_mode:
@@ -2154,7 +2676,10 @@ func can_undo() -> bool:
 func _capture_undo_snapshot() -> void:
 	if undo_used_this_run or grid.size() != GRID_SIZE:
 		return
+	motion.last_move.clear()
 	undo_snapshot = {
+		"progress": progress.snapshot(),
+		"run_xp": run_xp,
 		"grid": _serialize_grid(),
 		"tray": _serialize_tray(),
 		"score": score,
@@ -2162,11 +2687,19 @@ func _capture_undo_snapshot() -> void:
 		"stage_goal_kind": stage_goal_kind,
 		"stage_goal_target": stage_goal_target,
 		"stage_goal_prog": stage_goal_prog,
+		"stage_stats": stage_stats.duplicate(),
 		"is_challenge_stage": is_challenge_stage,
 		"bounty_color": bounty_color,
 		"combo": combo,
 		"combo_grace": combo_grace,
-		"fever_active": fever_active,
+		"fever_moves": fever_moves,
+		"fever_charge": fever_charge,
+		"fever_extensions": fever_extensions,
+		"fever_score": motion.fever_score,
+		"fever_chains": motion.fever_chains,
+		"fever_novas": motion.fever_novas,
+		"held_piece": _serialize_piece(held_piece),
+		"hold_used": hold_used,
 		"best_combo": best_combo,
 		"total_fuses": total_fuses,
 		"total_novas": total_novas,
@@ -2184,6 +2717,10 @@ func _capture_undo_snapshot() -> void:
 func _perform_undo() -> bool:
 	if not can_undo():
 		return false
+	motion.undo_cells = motion.last_move.duplicate()
+	_reset_visuals()
+	motion.undo_time = 0.29
+	motion.rewards.clear()
 	var snap: Dictionary = undo_snapshot
 	undo_snapshot = {}
 	undo_used_this_run = true
@@ -2200,7 +2737,7 @@ func _perform_undo() -> bool:
 	bounty_color = int(snap["bounty_color"])
 	combo = int(snap["combo"])
 	combo_grace = int(snap["combo_grace"])
-	fever_active = bool(snap["fever_active"])
+	_restore_extras(snap)
 	best_combo = int(snap["best_combo"])
 	total_fuses = int(snap["total_fuses"])
 	total_novas = int(snap["total_novas"])
@@ -2209,6 +2746,8 @@ func _perform_undo() -> bool:
 	fuse_charge = int(snap["fuse_charge"])
 	quiet_streak = int(snap["quiet_streak"])
 	run_turns = int(snap["run_turns"])
+	run_xp = snap.run_xp
+	progress.restore(snap.progress, GameData.get_today_key())
 	smash_count = int(snap["smash_count"])
 	bomb_count = int(snap["bomb_count"])
 	shuffle_count = int(snap["shuffle_count"])
@@ -2243,7 +2782,7 @@ func _grant_fuse_charge(amount: int) -> void:
 		_grant_charge_coin_bonus()
 
 func _use_powerup_at(gx: int, gy: int) -> void:
-	if not _in_bounds(gx, gy):
+	if power_mode == PowerMode.NONE or not _in_bounds(gx, gy):
 		return
 	var is_bomb: bool = (power_mode == PowerMode.BOMB)
 	if is_bomb and bomb_count <= 0:
@@ -2251,7 +2790,6 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 	if not is_bomb and (smash_count <= 0 or grid[gy][gx] == null):
 		return
 
-	var to_clear: Dictionary = {}
 	var q: Array[Vector2i] = []
 	if is_bomb:
 		var any_hit: bool = false
@@ -2259,7 +2797,6 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 			for dx in range(-1, 2):
 				var nb := Vector2i(gx + dx, gy + dy)
 				if _in_bounds(nb.x, nb.y) and grid[nb.y][nb.x] != null:
-					to_clear[nb] = true
 					q.append(nb)
 					any_hit = true
 		if not any_hit:
@@ -2276,7 +2813,6 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 		_capture_undo_snapshot()
 		smash_count -= 1
 		var s_pos := Vector2i(gx, gy)
-		to_clear[s_pos] = true
 		q.append(s_pos)
 		sfx.hammer()
 		_spawn_shockwave(_cell_center(gx, gy), _theme_color(grid[gy][gx]["color"]), 86.0, 0.34)
@@ -2284,67 +2820,45 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 	power_mode = PowerMode.NONE
 	hover_hammer_cell = Vector2i(-1, -1)
 
-	var done: Dictionary = {}
-	var nova_hit: bool = false
-	var defused_pw: int = 0
-	while q.size() > 0:
-		var pos: Vector2i = q.pop_front()
-		if grid[pos.y][pos.x] == null or bool(grid[pos.y][pos.x].get("stone", false)):
-			continue
-		var t_tier: int = grid[pos.y][pos.x]["tier"]
-		var t_color: int = grid[pos.y][pos.x]["color"]
-		if t_tier == 2 and not done.has(pos):
-			done[pos] = true
-			_spawn_bomb_blast(_cell_center(pos.x, pos.y), true)
-			sfx.zap()
-			for dy in range(-1, 2):
-				for dx in range(-1, 2):
-					var nb := Vector2i(pos.x + dx, pos.y + dy)
-					if _in_bounds(nb.x, nb.y) and grid[nb.y][nb.x] != null and not to_clear.has(nb):
-						to_clear[nb] = true
-						q.append(nb)
-		elif t_tier == 3 and not done.has(pos):
-			done[pos] = true
-			nova_hit = true
-			total_novas += 1
-			sfx.nova()
-			board_flash_col = Color("E8F4FF")
-			board_flash_alpha = maxf(board_flash_alpha, 0.72)
-			var nova_targets: Array[Vector2] = []
-			for yy in range(GRID_SIZE):
-				for xx in range(GRID_SIZE):
-					var nb := Vector2i(xx, yy)
-					if grid[yy][xx] != null and not bool(grid[yy][xx].get("stone", false)) and grid[yy][xx]["color"] == t_color:
-						if nb != pos:
-							nova_targets.append(_cell_center(xx, yy))
-						if not to_clear.has(nb):
-							to_clear[nb] = true
-							q.append(nb)
-			_spawn_nova_burst(_cell_center(pos.x, pos.y), nova_targets, t_color)
-			_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.44), "COLOR NOVA!", Color.WHITE, 33)
-			hitstop_timer = maxf(hitstop_timer, 0.020)
-
+	var chain := Reaction.new()
+	chain.resolve(grid, q, fever_active)
+	_play_reaction(chain)
+	var nova_hit := not chain.stars.is_empty()
+	var defused_pw := 0
 	var count: int = 0
 	var ice_pw: int = 0
-	for pos in to_clear.keys():
+	var stones_pw := 0
+	_record_tool("bomb" if is_bomb else "smash")
+	for pos in chain.hits:
 		if grid[pos.y][pos.x] != null:
 			var tile_c: Dictionary = grid[pos.y][pos.x]
 			if bool(tile_c.get("ice", false)):
 				ice_pw += 1
-				if is_bomb:
-					# Bomb melts Ice shield cleanly into a freed gem!
+				if is_bomb or pos != Vector2i(gx, gy):
+					# Only a direct Smash breaks through the shield.
 					tile_c["ice"] = false
 					tile_c["flash"] = 0.85
-					_spawn_burst(_cell_center(pos.x, pos.y), Color("99F0FF"), 10)
+					_clear_visual(chain,pos,tile_c.color,tile_c.tier,0.0,true)
 					continue
 			if int(tile_c.get("hazard", 0)) > 0:
 				defused_pw += 1
-			var pcol: Color = Color("7F89A8") if bool(tile_c.get("stone", false)) else _theme_color(tile_c["color"])
-			_spawn_burst(_cell_center(pos.x, pos.y), pcol, 10)
+			_clear_visual(chain,pos,tile_c.color,tile_c.tier,0.0,false,tile_c.get("stone",false))
+			stones_pw += int(tile_c.get("stone",false))
 			grid[pos.y][pos.x] = null
 			count += 1
 	shake_mag = maxf(shake_mag, 10.0 if nova_hit else (8.0 if is_bomb else 5.5))
-	_add_score(count * 25 + defused_pw * 90 + ice_pw * 45, _cell_center(gx, gy))
+	var booster_score := _reaction_score(count * 25 + defused_pw * 90 + ice_pw * 45, chain)
+	if fever_active:
+		motion.fever_score += booster_score
+		motion.fever_chains += int(chain.depth > 1)
+		motion.fever_novas += chain.stars.size()
+	_add_score(booster_score, _cell_center(gx, gy))
+	_record_progress({"defused":defused_pw, "ice":ice_pw, "novas":chain.stars.size(),
+		"chain":chain.depth, "pairs":chain.pairs.size()})
+	if stones_pw:
+		_advance_stage_progress("stone",stones_pw,_cell_center(gx,gy))
+	if chain.depth >= 2:
+		_advance_stage_progress("chain",1,_cell_center(gx,gy))
 	if defused_pw > 0:
 		total_defused += defused_pw
 		_advance_stage_progress("defuse", defused_pw, _cell_center(gx, gy))
@@ -2353,7 +2867,7 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 		sfx.ice_crack()
 		_advance_stage_progress("ice", ice_pw, _cell_center(gx, gy))
 	if nova_hit:
-		_advance_stage_progress("nova", 1, _cell_center(gx, gy))
+		_advance_stage_progress("nova", chain.stars.size(), _cell_center(gx, gy))
 	_update_tray_fit()
 	if state == State.PLAYING:
 		_ensure_stage_targets_exist()
@@ -2365,34 +2879,152 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 			else:
 				_save_classic_run()
 
-func _use_shuffle() -> void:
+const Lab = preload("res://scripts/stage_lab.gd")
+var impact_preview := {}
+
+func _reset_choices() -> void:
+	panel7 = ""
+	plans.clear()
+	aimed = Vector2i(-1,-1)
+	hover_hammer_cell = aimed
+	impact_preview = {}
+
+func _open_shuffle() -> void:
 	if shuffle_count <= 0:
 		_open_refill_modal("shuffle")
 		return
-	var had: Array[int] = []
-	for i in range(3):
-		if tray[i] != null:
-			had.append(i)
-	if had.is_empty():
+	plans = Lab.choices(self)
+	if plans.is_empty():
+		sfx.invalid()
+		return
+	panel7 = "shuffle"
+	power_mode = PowerMode.NONE
+	_track7("shuffle_preview")
+
+func _use_shuffle() -> void:
+	# The balance harness uses the small tray. Player input opens the chooser.
+	_open_shuffle()
+	if not plans.is_empty():
+		_choose_plan(0)
+
+func _choose_plan(index: int) -> void:
+	if shuffle_count <= 0 or panel7 != "shuffle" or index < 0 or index >= plans.size():
 		return
 	_capture_undo_snapshot()
+	tray = plans[index]
+	_reset_choices()
 	shuffle_count -= 1
-	power_mode = PowerMode.NONE
-	_refill_tray()
-	for i in range(3):
-		if not had.has(i):
-			tray[i] = null
+	_record_tool("shuffle")
+	_track7("shuffle_choice",{"option":index})
 	_update_tray_fit()
+	motion.shuffle_time = 0.34 if not reduced_motion else 0.0
+	first_move_guide = false
 	sfx.pickup()
-	_spawn_float_text(Vector2(VIEW_W * 0.5, TRAY_Y - 10.0), "SHUFFLED!", Color("7CF5FF"), 20)
-	_check_game_over()
-	if state == State.PLAYING:
-		if is_daily_mode:
-			_save_daily_run()
-		else:
-			_save_classic_run()
+	_save_game(true)
+
+func _star_total() -> int:
+	var total := 0
+	for count in stage_ratings.values():
+		total += int(count)
+	return total
+
+func _world_price(id: String) -> int:
+	var percent := 10 * mini(2,_star_total()/15)
+	return int(GameData.get_theme(id).price)*(100-percent)/100
+
+func _world_action(trial: bool) -> void:
+	var id := shop_world
+	var cost := _world_price(id)
+	if unlocked_themes.has(id):
+		return
+	if trial:
+		if not trial_world.is_empty() or tried_worlds.has(id):
+			return
+		trial_world = id
+		tried_worlds.append(id)
+		trial_left = 3
+		_track7("world_trial",{"world":id})
+	elif coins < cost:
+		_reset_choices()
+		_show_shop_toast("Need %d more coins"%(cost-coins))
+		return
+	else:
+		coins -= cost
+		unlocked_themes.append(id)
+		_track7("world_unlock",{"world":id,"cost":cost})
+	_apply_theme(id,trial)
+	_reset_choices()
+	_save_profile_only()
+	sfx.stage_clear()
+
+func _start_replay(s: int) -> void:
+	if state != State.TITLE or s < 1 or s >= best_stage:
+		return
+	replay_inventory = [smash_count,bomb_count,shuffle_count,coins]
+	replaying = true
+	_start_new_game()
+	smash_count = 1
+	bomb_count = 1
+	shuffle_count = 1
+	first_move_guide = false
+	if s != 1:
+		_setup_stage(s,true)
+		_update_tray_fit()
+		_ensure_playable_deal()
+	_trigger_tip("replay","Tap Exit replay or Back to leave")
+
+func _end_replay(win: bool) -> void:
+	smash_count = replay_inventory[0]
+	bomb_count = replay_inventory[1]
+	shuffle_count = replay_inventory[2]
+	coins = replay_inventory[3]
+	replaying = false
+	_return_to_title(false)
+	_save_profile_only()
+	motion.notify_reward("Replay   •   %d / 3 stars"%last_rating if win else "Replay ended","Classic run preserved")
+
+func _lab_press(pos: Vector2) -> bool:
+	if not panel7.is_empty():
+		Lab.press(self,pos)
+		return true
+	if state == State.TITLE and Lab.MAP.has_point(pos):
+		map_page = maxi(0,(best_stage-2)/12)
+		panel7 = "map"
+		return true
+	if state != State.PLAYING:
+		return false
+	if replaying:
+		if BTN_PAUSE_RECT.has_point(pos+Vector2(0,_hud_lift())) or BTN_SHOP_RECT.has_point(pos+Vector2(0,_hud_lift())):
+			_end_replay(false)
+			return true
+		if BTN_UNDO_RECT.has_point(pos) or (BTN_BOMB_RECT.has_point(pos) and not bomb_count) or (BTN_SMASH_RECT.has_point(pos) and not smash_count) or (BTN_SHUFFLE_RECT.has_point(pos) and not shuffle_count):
+			return true
+	if not is_daily_mode and (GOAL_CARD_RECT if _is_bounty_unlocked() else GOAL_CARD_FULL_RECT).has_point(pos+Vector2(0,_hud_lift())):
+		dragging_slot = -1
+		power_mode = PowerMode.NONE
+		panel7 = "goals"
+		return true
+	if power_mode != PowerMode.NONE:
+		var cell := _screen_to_cell(pos)
+		if _in_bounds(cell.x,cell.y):
+			if cell == aimed and not impact_preview.is_empty():
+				_use_powerup_at(cell.x,cell.y)
+				_reset_choices()
+			else:
+				aimed = cell
+				hover_hammer_cell = cell
+				impact_preview = Lab.impact(self,cell)
+				if impact_preview.hits.is_empty():
+					_reset_choices()
+					sfx.invalid()
+				else:
+					_track7("booster_preview",{"hits":impact_preview.hits.size(),"goals":impact_preview.goal})
+			return true
+	_reset_choices()
+	return false
 
 func _open_refill_modal(kind: String) -> void:
+	_track7("booster_refill_view",{"kind":kind,"coins":coins})
 	refill_target = kind
 	return_state = state
 	state = State.REFILL
@@ -2452,6 +3084,8 @@ func _on_iap_entitlement_event(sku: String, state_str: String, ads_suppressed: i
 		})
 
 func _record_first_nova_if_needed() -> void:
+	if replaying:
+		return
 	if has_fired_first_nova:
 		return
 	has_fired_first_nova = true
@@ -2519,19 +3153,19 @@ func _on_rewarded_completed(placement: String) -> void:
 				_spawn_float_text(Vector2(VIEW_W * 0.5, 460), "+%d BONUS COINS!" % last_stage_coins, Color("FFD86B"), 24)
 				_save_profile_only()
 		"refill_smash":
-			smash_count = mini(MAX_SMASH, smash_count + 1)
+			_grant_stock("smash",1)
 			state = return_state
 			sfx.coin()
 			_spawn_float_text(BTN_SMASH_RECT.get_center() + Vector2(0, -18), "+1 SMASH!", Color("FFD86B"), 20)
 			_save_profile_only()
 		"refill_bomb":
-			bomb_count = mini(MAX_BOMB, bomb_count + 1)
+			_grant_stock("bomb",1)
 			state = return_state
 			sfx.coin()
 			_spawn_float_text(BTN_BOMB_RECT.get_center() + Vector2(0, -18), "+1 BOMB!", Color("FF9C70"), 20)
 			_save_profile_only()
 		"refill_shuffle":
-			shuffle_count = mini(MAX_SHUFFLE, shuffle_count + 1)
+			_grant_stock("shuffle",1)
 			state = return_state
 			sfx.coin()
 			_spawn_float_text(BTN_SHUFFLE_RECT.get_center() + Vector2(0, -18), "+1 SHUFFLE!", Color("7CF5FF"), 20)
@@ -2544,9 +3178,9 @@ func _on_purchase_completed(product_id: String) -> void:
 		"remove_ads":
 			_show_shop_toast("ADS REMOVED FOREVER!")
 		"starter_pack":
-			smash_count = mini(MAX_SMASH, smash_count + 3)
-			bomb_count = mini(MAX_BOMB, bomb_count + 3)
-			shuffle_count = mini(MAX_SHUFFLE, shuffle_count + 3)
+			_grant_stock("smash",3)
+			_grant_stock("bomb",3)
+			_grant_stock("shuffle",3)
 			coins += 500
 			if not unlocked_themes.has("sunset"):
 				unlocked_themes.append("sunset")
@@ -2562,6 +3196,8 @@ func _on_purchase_completed(product_id: String) -> void:
 	_save_profile_only()
 
 func _on_restore_completed(restored_ids: Array) -> void:
+	if restored_ids.has("starter_pack") and not unlocked_themes.has("sunset"):
+		unlocked_themes.append("sunset")
 	if restored_ids.is_empty():
 		_show_shop_toast("NO PREVIOUS PURCHASES FOUND")
 	else:
@@ -2576,11 +3212,37 @@ func _powerup_count(kind: String) -> int:
 		"shuffle": return shuffle_count
 	return 0
 
+# Apply out-of-turn grants to the pending snapshot too, so an undo
+# refunds a used tool without taking back a later purchase or ad refill.
+func _grant_stock(kind: String, amount: int) -> void:
+	var key := kind+"_count"
+	var added := mini(amount,MAX_SMASH-_powerup_count(kind))
+	set(key,_powerup_count(kind)+added)
+	if undo_snapshot.has(key):
+		undo_snapshot[key] = mini(MAX_SMASH,int(undo_snapshot[key])+added)
+
+func _buy_toolkit() -> void:
+	if maxi(smash_count,maxi(bomb_count,shuffle_count)) >= MAX_SMASH:
+		_show_shop_toast("One of your tools is full")
+		return
+	if coins < REFILL_PACK3_COST:
+		_show_shop_toast("Need %d more coins"%(REFILL_PACK3_COST-coins))
+		return
+	coins -= REFILL_PACK3_COST
+	for kind in ["smash","bomb","shuffle"]:
+		_grant_stock(kind,1)
+	_track7("booster_purchase",{"kind":"mixed","quantity":3,"cost":REFILL_PACK3_COST})
+	_save_profile_only()
+	_show_shop_toast("+1 Smash, Bomb and Shuffle")
+	sfx.coin()
+
 func _buy_powerup_with_coins(kind: String, qty: int, cost: int, from_shop: bool = false) -> bool:
+	if kind not in ["smash","bomb","shuffle"]:
+		return false
 	var cur: int = _powerup_count(kind)
-	if cur >= MAX_SMASH:
+	if qty <= 0 or cost < 0 or cur + qty > MAX_SMASH:
 		sfx.invalid()
-		_show_shop_toast("%s AT MAX (%d)!" % [kind.to_upper(), MAX_SMASH])
+		_show_shop_toast("ROOM FOR %d MORE" % (MAX_SMASH-cur))
 		return false
 	if coins < cost:
 		sfx.invalid()
@@ -2593,12 +3255,8 @@ func _buy_powerup_with_coins(kind: String, qty: int, cost: int, from_shop: bool 
 			_show_shop_toast("NEED %d COINS — GET COIN PACKS!" % cost)
 		return false
 	coins -= cost
-	if kind == "smash":
-		smash_count = mini(MAX_SMASH, smash_count + qty)
-	elif kind == "bomb":
-		bomb_count = mini(MAX_BOMB, bomb_count + qty)
-	elif kind == "shuffle":
-		shuffle_count = mini(MAX_SHUFFLE, shuffle_count + qty)
+	_track7("booster_purchase",{"kind":kind,"quantity":qty,"cost":cost})
+	_grant_stock(kind,qty)
 	sfx.coin()
 	_show_shop_toast("+%d %s ADDED! (NOW %d)" % [qty, kind.to_upper(), _powerup_count(kind)])
 	# Save profile ONLY — never overwrite or wipe saved classic [run]!
@@ -2613,27 +3271,22 @@ func _trigger_tip(tip_id: String, msg: String) -> void:
 	tip_timer = 4.6
 
 func _share_result(is_daily_win: bool = false) -> void:
-	var header: String = ("FUSEBLOCK • DAILY %s (%s)" % [GameData.get_today_pretty(), daily_goal_title]) if (is_daily_mode or is_daily_win) else ("FUSEBLOCK • STAGE %d" % stage)
-	var line2: String = "Score: %d | Best Combo: x%d | Fuses: %d | Novas: %d" % [score, maxi(1, best_combo), total_fuses, total_novas]
-	var streak_line: String = ("Daily Streak: %d day%s!\n" % [daily_streak, "" if daily_streak == 1 else "s"]) if daily_streak > 0 else ""
-	var share_txt: String = "%s\n%s\n%sCan you beat my score? https://fuseblock.support-veltrogames.workers.dev/" % [header, line2, streak_line]
-	DisplayServer.clipboard_set(share_txt)
 	sfx.coin()
-	_show_shop_toast("RESULT COPIED — READY TO SHARE!")
+	growth.share(self,is_daily_mode or is_daily_win)
 
 func _show_shop_toast(msg: String) -> void:
 	shop_toast = msg
 	shop_toast_timer = 2.2
 
 func _has_any_powerup() -> bool:
-	return smash_count > 0 or bomb_count > 0 or shuffle_count > 0
+	return smash_count > 0 or bomb_count > 0 or (shuffle_count > 0 and _can_piece_fit_anywhere(grid, [Vector2i.ZERO]))
 
 func _add_score(amount: int, pos: Vector2) -> void:
 	score += amount
 	score_pop = 1.0
 	if amount >= 30:
 		_spawn_float_text(pos, "+%d" % amount, Color(1, 1, 1, 0.95), 18 if amount < 150 else 23)
-	if score > best_score:
+	if not replaying and score > best_score:
 		best_score = score
 		new_best_flag = true
 
@@ -2644,10 +3297,19 @@ func _has_any_playable_move() -> bool:
 	return false
 
 func _check_game_over() -> void:
+	if state != State.PLAYING:
+		return
 	if _has_any_playable_move():
 		return
+	if _can_hold():
+		_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5), "TRY HOLD TO KEEP PLAYING", Color("7CF5FF"), 20)
+		return
 	if _has_any_powerup():
+		_track7("booster_rescue",{"coins":coins,"bombs":bomb_count,"smashes":smash_count,"shuffles":shuffle_count})
 		_spawn_float_text(Vector2(VIEW_W * 0.5, BOARD_POS.y + BOARD_W * 0.5), "USE A POWER-UP TO SAVE!", Color("FFD86B"), 22)
+		return
+	if replaying:
+		_end_replay(false)
 		return
 	state = State.GAME_OVER
 	dragging_slot = -1
@@ -2678,39 +3340,43 @@ func _check_game_over() -> void:
 	monet.maybe_show_interstitial()
 
 func _spawn_burst(pos: Vector2, col: Color, count: int) -> void:
-	for i in range(count):
-		var ang: float = randf() * TAU
-		var spd: float = randf_range(100.0, 330.0)
-		particles.append({
-			"pos": pos,
-			"vel": Vector2(cos(ang), sin(ang)) * spd,
-			"size": randf_range(4.0, 9.5),
-			"col": col.lightened(randf_range(0.0, 0.38)),
-			"life": randf_range(0.36, 0.68),
-			"rot": randf_range(0.0, TAU),
-			"vrot": randf_range(-10.0, 10.0),
-			"kind": "shard" if (i % 2 == 0) else "dot",
-		})
+	for i in range(motion.count(count,particles.size())):
+		var ang: float = motion.rng.randf() * TAU
+		var spd: float = motion.rng.randf_range(100.0, 330.0)
+		var spark := motion.acquire()
+		spark.pos = pos
+		spark.vel = Vector2(cos(ang), sin(ang)) * spd
+		spark.size = motion.rng.randf_range(4.0, 9.5)
+		spark.col = col.lightened(motion.rng.randf_range(0.0, 0.38))
+		spark.life = motion.rng.randf_range(0.36, 0.68)
+		spark.rot = motion.rng.randf_range(0.0, TAU)
+		spark.vrot = motion.rng.randf_range(-10.0, 10.0)
+		spark.kind = "shard" if (i % 2 == 0) else "dot"
+		particles.append(spark)
 
 func _spawn_ice_shatter(pos: Vector2) -> void:
-	for i in range(14):
-		var ang: float = randf() * TAU
-		var spd: float = randf_range(85.0, 290.0)
-		particles.append({
-			"pos": pos + Vector2(randf_range(-14, 14), randf_range(-14, 14)),
-			"vel": Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -55),
-			"size": randf_range(5.5, 11.0),
-			"col": Color("D8FAFF") if (i % 2 == 0) else Color("7AE6FF"),
-			"life": randf_range(0.42, 0.76),
-			"rot": randf_range(0.0, TAU),
-			"vrot": randf_range(-14.0, 14.0),
-			"kind": "ice_shard",
-		})
+	for i in range(motion.count(14,particles.size())):
+		var ang: float = motion.rng.randf() * TAU
+		var spd: float = motion.rng.randf_range(85.0, 290.0)
+		var spark := motion.acquire()
+		spark.pos = pos + Vector2(motion.rng.randf_range(-14, 14), motion.rng.randf_range(-14, 14))
+		spark.vel = Vector2(cos(ang), sin(ang)) * spd + Vector2(0, -55)
+		spark.size = motion.rng.randf_range(5.5, 11.0)
+		spark.col = Color("D8FAFF") if (i % 2 == 0) else Color("7AE6FF")
+		spark.life = motion.rng.randf_range(0.42, 0.76)
+		spark.rot = motion.rng.randf_range(0.0, TAU)
+		spark.vrot = motion.rng.randf_range(-14.0, 14.0)
+		spark.kind = "ice_shard"
+		particles.append(spark)
 
 func _spawn_shockwave(pos: Vector2, col: Color, max_r: float, dur: float) -> void:
+	if reduced_motion or shockwaves.size() >= [6,16,32][motion.quality]:
+		return
 	shockwaves.append({ "pos": pos, "col": col, "r": 10.0, "max_r": max_r, "t": 0.0, "dur": dur })
 
 func _spawn_vfx_burst(pos: Vector2, tex_name: String, max_size: float, dur: float, tint: Color = Color.WHITE, rot_spd: float = 0.0, delay: float = 0.0, start_scale: float = 0.22, end_scale: float = 1.25) -> void:
+	if reduced_motion or vfx_bursts.size() >= [8,20,40][motion.quality]:
+		return
 	vfx_bursts.append({
 		"pos": pos,
 		"tex": tex_name,
@@ -2718,13 +3384,15 @@ func _spawn_vfx_burst(pos: Vector2, tex_name: String, max_size: float, dur: floa
 		"t": -delay,
 		"dur": dur,
 		"tint": tint,
-		"rot": randf() * TAU,
+		"rot": motion.rng.randf() * TAU,
 		"rot_spd": rot_spd,
 		"s0": start_scale,
 		"s1": end_scale,
 	})
 
 func _spawn_lightning_arc(from_pos: Vector2, to_pos: Vector2, col: Color, dur: float = 0.42, width: float = 5.5) -> void:
+	if reduced_motion or lightning_arcs.size() >= [4,8,16][motion.quality]:
+		return
 	lightning_arcs.append({
 		"a": from_pos,
 		"b": to_pos,
@@ -2732,10 +3400,12 @@ func _spawn_lightning_arc(from_pos: Vector2, to_pos: Vector2, col: Color, dur: f
 		"t": 0.0,
 		"dur": dur,
 		"w": width,
-		"seed": randi(),
+		"seed": motion.rng.randi(),
 	})
 
 func _spawn_refract_wave(pos: Vector2, max_r: float, dur: float, strength: float = 0.75, chroma: float = 0.5) -> void:
+	if reduced_motion or refract_waves.size() >= [0,1,3][motion.quality]:
+		return
 	refract_waves.append({
 		"pos": pos,
 		"max_r": max_r,
@@ -2745,72 +3415,92 @@ func _spawn_refract_wave(pos: Vector2, max_r: float, dur: float, strength: float
 		"chroma": chroma,
 	})
 
-func _spawn_bomb_blast(center: Vector2, is_zap: bool = false) -> void:
+func _spawn_bomb_blast(center: Vector2, is_zap: bool = false, delay: float = 0.0) -> void:
+	if reduced_motion:
+		return
 	# Multi-layered studio Bomb / T2 3x3 blast: fiery Nano Banana shockwave + hot flash + refractive lens + ember sparks!
-	var main_tint: Color = Color(1.0, 1.0, 0.80, 1.0) if is_zap else Color(1.0, 0.96, 0.88, 1.0)
-	_spawn_vfx_burst(center, "fx_bomb_blast", 232.0, 0.48, main_tint, 1.55, 0.0, 0.24, 1.28)
-	_spawn_vfx_burst(center, "fx_bomb_blast", 136.0, 0.20, Color(1.0, 1.0, 0.92, 0.95), -3.2, 0.0, 0.35, 1.05)
-	_spawn_shockwave(center, Color("FF8C3B") if not is_zap else Color("FFE070"), 165.0, 0.44)
+	var main_tint: Color = Color(0.28, 0.78, 1.0, 1.0) if is_zap else Color(1.0, 0.96, 0.88, 1.0)
+	_spawn_vfx_burst(center, "fx_bomb_blast", 232.0, 0.48, main_tint, 1.55, delay, 0.24, 1.28)
+	_spawn_vfx_burst(center, "fx_bomb_blast", 136.0, 0.20, Color(1.0, 1.0, 0.92, 0.95), -3.2, delay, 0.35, 1.05)
+	_spawn_shockwave(center, Color("FF8C3B") if not is_zap else Color("56DFFF"), 165.0, 0.44)
 	_spawn_shockwave(center, Color("FFF2A6"), 112.0, 0.28)
 	_spawn_refract_wave(center, 158.0 if is_zap else 188.0, 0.38 if is_zap else 0.44, 0.66 if is_zap else 0.82, 0.38)
 	_trigger_board_ripple(center, 11.5)
-	for i in range(22):
-		var ang: float = randf() * TAU
-		var spd: float = randf_range(135.0, 410.0)
+	for i in range(motion.count(22,particles.size())):
+		var ang: float = motion.rng.randf() * TAU
+		var spd: float = motion.rng.randf_range(135.0, 410.0)
 		var p_col: Color = Color("FFF4B8") if (i % 3 == 0) else (Color("FFAA3B") if (i % 3 == 1) else Color("FF5436"))
-		particles.append({
-			"pos": center + Vector2(cos(ang), sin(ang)) * randf_range(4.0, 18.0),
-			"vel": Vector2(cos(ang), sin(ang)) * spd,
-			"size": randf_range(4.2, 10.5),
-			"col": p_col,
-			"life": randf_range(0.32, 0.62),
-			"rot": randf_range(0.0, TAU),
-			"vrot": randf_range(-14.0, 14.0),
-			"kind": "sparkle" if (i % 4 == 0) else ("shard" if (i % 2 == 0) else "dot"),
-		})
+		var spark := motion.acquire()
+		spark.pos = center + Vector2(cos(ang), sin(ang)) * motion.rng.randf_range(4.0, 18.0)
+		spark.vel = Vector2(cos(ang), sin(ang)) * spd
+		spark.size = motion.rng.randf_range(4.2, 10.5)
+		spark.col = p_col
+		spark.life = motion.rng.randf_range(0.32, 0.62)
+		spark.rot = motion.rng.randf_range(0.0, TAU)
+		spark.vrot = motion.rng.randf_range(-14.0, 14.0)
+		spark.kind = "sparkle" if (i % 4 == 0) else ("shard" if (i % 2 == 0) else "dot")
+		particles.append(spark)
 
-func _spawn_nova_burst(origin_pos: Vector2, target_positions: Array, col_idx: int) -> void:
+func _spawn_nova_burst(origin_pos: Vector2, target_positions: Array, col_idx: int, delay: float = 0.0) -> void:
+	if reduced_motion:
+		return
 	# Cinematic Color Nova Fuse: prismatic supernova + counter-rotating prism star + forked plasma lightning + target flares!
 	var base_col: Color = _theme_color(col_idx)
 	var bright_col: Color = base_col.lightened(0.35)
-	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 350.0, 0.72, Color.WHITE, 1.10, 0.0, 0.18, 1.42)
-	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 215.0, 0.46, Color(bright_col.r, bright_col.g, bright_col.b, 0.92), -2.25, 0.0, 0.28, 1.18)
+	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 350.0, 0.72, Color.WHITE, 1.10, delay, 0.18, 1.42)
+	_spawn_vfx_burst(origin_pos, "fx_nova_burst", 215.0, 0.46, Color(bright_col.r, bright_col.g, bright_col.b, 0.92), -2.25, delay, 0.28, 1.18)
 	_spawn_shockwave(origin_pos, Color.WHITE, 310.0, 0.56)
 	_spawn_shockwave(origin_pos, bright_col, 245.0, 0.46)
 	_spawn_shockwave(origin_pos, Color("A8F5FF"), 172.0, 0.34)
 	_spawn_refract_wave(origin_pos, 265.0, 0.60, 0.92, 0.90)
 	_trigger_board_ripple(origin_pos, 14.0)
 
-	var arc_limit: int = mini(target_positions.size(), 16)
+	var arc_limit: int = mini(target_positions.size(), [4,8,16][motion.quality])
 	for idx in range(arc_limit):
 		var tp: Vector2 = target_positions[idx]
 		if origin_pos.distance_to(tp) > 10.0:
 			_spawn_lightning_arc(origin_pos, tp, bright_col, 0.42, 5.8)
 			if idx < 14:
 				var stagger: float = 0.03 + float(idx % 5) * 0.022
-				_spawn_vfx_burst(tp, "fx_nova_burst", 96.0, 0.36, bright_col, 2.4, stagger, 0.25, 1.15)
+				_spawn_vfx_burst(tp, "fx_nova_burst", 96.0, 0.36, bright_col, 2.4, delay + stagger, 0.25, 1.15)
 				_spawn_shockwave(tp, Color.WHITE, 52.0, 0.30)
 
-	for i in range(28):
-		var ang: float = randf() * TAU
-		var spd: float = randf_range(90.0, 370.0)
+	for i in range(motion.count(28,particles.size())):
+		var ang: float = motion.rng.randf() * TAU
+		var spd: float = motion.rng.randf_range(90.0, 370.0)
 		var sp_col: Color = Color.WHITE if (i % 3 == 0) else (bright_col if (i % 3 == 1) else Color("A8F7FF"))
-		particles.append({
-			"pos": origin_pos + Vector2(cos(ang), sin(ang)) * randf_range(6.0, 24.0),
-			"vel": Vector2(cos(ang), sin(ang)) * spd,
-			"size": randf_range(5.5, 11.5),
-			"col": sp_col,
-			"life": randf_range(0.45, 0.85),
-			"rot": randf_range(0.0, TAU),
-			"vrot": randf_range(-10.0, 10.0),
-			"kind": "sparkle" if (i % 2 == 0) else "shard",
-		})
+		var spark := motion.acquire()
+		spark.pos = origin_pos + Vector2(cos(ang), sin(ang)) * motion.rng.randf_range(6.0, 24.0)
+		spark.vel = Vector2(cos(ang), sin(ang)) * spd
+		spark.size = motion.rng.randf_range(5.5, 11.5)
+		spark.col = sp_col
+		spark.life = motion.rng.randf_range(0.45, 0.85)
+		spark.rot = motion.rng.randf_range(0.0, TAU)
+		spark.vrot = motion.rng.randf_range(-10.0, 10.0)
+		spark.kind = "sparkle" if (i % 2 == 0) else "shard"
+		particles.append(spark)
 
 func _spawn_line_beam(a: Vector2, b: Vector2, col: Color, width: float) -> void:
+	if reduced_motion or beams.size() >= 12:
+		return
 	beams.append({ "a": a, "b": b, "col": col, "w": width, "t": 0.0, "dur": 0.28 })
 
 func _spawn_float_text(pos: Vector2, text: String, col: Color, size: int) -> void:
-	float_texts.append({ "pos": pos, "text": text, "col": col, "size": size, "t": 0.0, "dur": 0.92 })
+	# Keep callouts inside the board width and separate simultaneous awards.
+	while size > 13 and font_bold.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x > VIEW_W-52:
+		size -= 1
+	var half := font_bold.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x*0.5+20
+	pos.x = clampf(pos.x,half,VIEW_W-half)
+	for attempt in 5:
+		var clash := false
+		for label in float_texts:
+			if label.t < 0.45 and absf(label.pos.x-pos.x) < half+label.half and absf(label.pos.y-pos.y) < size+5:
+				clash = true
+				break
+		if not clash:
+			break
+		pos.y += size+7
+	float_texts.append({ "half":half,"pos": pos, "text": text, "col": col, "size": size, "t": 0.0, "dur": 0.92 })
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
@@ -2818,22 +3508,58 @@ func _input(event: InputEvent) -> void:
 		return
 	if monet.is_ad_showing():
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var pos: Vector2 = _to_game_pos(get_local_mouse_position())
-		if event.pressed:
-			_on_press(pos)
-		else:
-			_on_release(pos)
-	elif event is InputEventMouseMotion:
-		var pos: Vector2 = _to_game_pos(get_local_mouse_position())
-		_on_move(pos)
+	if event is InputEventScreenTouch:
+		if event.pressed and active_touch < 0:
+			active_touch = event.index
+			_on_press(_to_game_pos(event.position))
+		elif not event.pressed and active_touch == event.index:
+			active_touch = -1
+			if event.canceled:
+				_cancel_pointer()
+			else:
+				_on_release(_to_game_pos(event.position))
+	elif event is InputEventScreenDrag and event.index == active_touch:
+		_on_move(_to_game_pos(event.position))
+	elif event is InputEventMouse and event.device != InputEvent.DEVICE_ID_EMULATION and active_touch < 0:
+		var pos := _to_game_pos(event.position)
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_on_press(pos)
+			else:
+				_on_release(pos)
+		elif event is InputEventMouseMotion:
+			_on_move(pos)
+
+func _cancel_pointer() -> void:
+	active_touch = -1
+	dragging_slot = -1
+	hold_selecting = false
+	drag_valid = false
+	preview = {}
+	if practice != null:
+		practice.dragging = false
 
 func _on_press(pos: Vector2) -> void:
+	motion.tap = pos
+	motion.press_time = 0.16
+	queue_redraw()
 	if splash_active:
 		if splash_t >= 0.35:
 			splash_t = maxf(splash_t, SPLASH_DUR - 0.32)
 		return
 
+	if _lab_press(pos):
+		return
+	if state in [State.STAGE_CLEAR,State.GAME_OVER] and motion.finish_time > 0:
+		motion.finish_time = 0
+		motion.enter = 0.2
+		return
+	if state == State.PROGRESS:
+		progress_ui.press(self, pos)
+		return
+	if (state == State.TITLE and ProgressUI.HOME.has_point(pos)) or (state in [State.STAGE_CLEAR,State.GAME_OVER] and ProgressUI.RESULT.has_point(pos)):
+		progress_ui.open(self)
+		return
 	if state == State.EXIT_CONFIRM:
 		if BTN_EXIT_STAY_RECT.has_point(pos):
 			state = return_state
@@ -2857,28 +3583,44 @@ func _on_press(pos: Vector2) -> void:
 				stage_intro_timer = 1.9
 		return
 
+	if state == State.PRACTICE:
+		practice.press(self, pos)
+		return
 	if state == State.HOW_TO_PLAY:
+		if REPLAY.has_point(pos):
+			_begin_practice(false)
+			return
+		if HELP_TOGGLE.has_point(pos):
+			advanced_help = not advanced_help
+			sfx.button()
+			return
 		if BTN_HOWTO_CLOSE_RECT.has_point(pos):
 			state = return_state
 			sfx.button()
 		return
 
-	if state == State.DAILY_LOGIN:
-		if BTN_CLAIM_LOGIN_RECT.has_point(pos):
-			_claim_daily_login_bonus()
-		return
-
 	if state == State.TITLE:
+		if HOME_SETTINGS.has_point(pos):
+			state = State.SETTINGS
+			return
+		if HOME_REWARD.has_point(pos) and not pending_login_reward.is_empty():
+			_claim_daily_login_bonus()
+			return
 		if BTN_TITLE_EXIT_RECT.has_point(pos):
 			_request_exit_confirm()
 			return
 		if BTN_TITLE_HELP_RECT.has_point(pos):
 			return_state = State.TITLE
+			advanced_help = false
 			state = State.HOW_TO_PLAY
 			sfx.button()
 			return
 		if BTN_PLAY_RECT.has_point(pos):
 			if has_saved_run and _resume_saved_run():
+				return
+			if not tutorial_done:
+				return_state = State.TITLE
+				_begin_practice(true)
 				return
 			_start_new_game()
 			stage_intro_timer = 1.9
@@ -2899,7 +3641,7 @@ func _on_press(pos: Vector2) -> void:
 		if not last_stage_coins_doubled and last_stage_coins > 0 and BTN_DOUBLE_COINS_RECT.has_point(pos):
 			monet.show_rewarded("double_stage_coins", "2x STAGE COINS REWARD")
 			return
-		if (is_daily_mode or last_stage_chest) and BTN_SHARE_CLEAR_RECT.has_point(pos):
+		if BTN_SHARE_CLEAR_RECT.has_point(pos):
 			_share_result(is_daily_mode)
 			return
 		if BTN_NEXT_STAGE_RECT.has_point(pos):
@@ -2911,6 +3653,7 @@ func _on_press(pos: Vector2) -> void:
 				sfx.pickup()
 				_ensure_stage_targets_exist()
 				_update_tray_fit()
+				_ensure_playable_deal()
 				_check_game_over()
 		return
 
@@ -2922,6 +3665,7 @@ func _on_press(pos: Vector2) -> void:
 			monet.show_rewarded("undo_move", "UNDO LAST MOVE")
 			return
 		if BTN_RETRY_RECT.has_point(pos):
+			analytics.track("play_again",{"daily":is_daily_mode})
 			if is_daily_mode:
 				_start_daily_challenge(true)
 			else:
@@ -2936,9 +3680,9 @@ func _on_press(pos: Vector2) -> void:
 			return
 		return
 
-	if state == State.PAUSED:
+	if state == State.PAUSED or state == State.SETTINGS:
 		if BTN_RESUME_RECT.has_point(pos):
-			state = State.PLAYING
+			state = State.TITLE if state == State.SETTINGS else State.PLAYING
 			sfx.button()
 		elif BTN_SFX_TOGGLE_RECT.has_point(pos):
 			sfx.muted = not sfx.muted
@@ -2955,22 +3699,31 @@ func _on_press(pos: Vector2) -> void:
 			sfx.button()
 		elif BTN_CB_TOGGLE_RECT.has_point(pos):
 			_toggle_colorblind_mode()
+		elif state == State.SETTINGS and motion.SETTING.has_point(pos):
+			motion.configure((motion.mode+1)%4,reduced_motion)
+			_save_profile_only()
+			sfx.button()
+		elif REDUCE_MOTION.has_point(pos):
+			reduced_motion = not reduced_motion
+			motion.configure(motion.mode,reduced_motion)
+			_save_profile_only()
 		elif BTN_PAUSE_SHOP_RECT.has_point(pos):
-			return_state = State.PAUSED
+			return_state = state
 			state = State.SHOP
 			sfx.button()
 		elif BTN_PAUSE_HOWTO_RECT.has_point(pos):
-			return_state = State.PAUSED
+			return_state = state
+			advanced_help = false
 			state = State.HOW_TO_PLAY
 			sfx.button()
-		elif BTN_PAUSE_RESTART_RECT.has_point(pos):
+		elif state == State.PAUSED and BTN_PAUSE_RESTART_RECT.has_point(pos):
 			pending_reset_kind = "restart_daily" if is_daily_mode else "restart_classic"
 			return_state = State.PAUSED
 			state = State.CONFIRM_RESET
 			sfx.button()
-		elif BTN_PAUSE_MENU_RECT.has_point(pos):
+		elif state == State.PAUSED and BTN_PAUSE_MENU_RECT.has_point(pos):
 			_return_to_title(true)
-		elif BTN_PAUSE_EXIT_RECT.has_point(pos):
+		elif state == State.PAUSED and BTN_PAUSE_EXIT_RECT.has_point(pos):
 			_request_exit_confirm()
 		elif BTN_PRIVACY_RECT.has_point(pos):
 			if monet.can_show_privacy_options() and pos.x < BTN_PRIVACY_RECT.get_center().x:
@@ -2982,6 +3735,9 @@ func _on_press(pos: Vector2) -> void:
 
 	if state == State.REFILL:
 		if BTN_REFILL_AD_RECT.has_point(pos):
+			if _powerup_count(refill_target) >= MAX_SMASH:
+				_show_shop_toast("Tool already full")
+				return
 			monet.show_rewarded("refill_" + refill_target, "FREE +1 " + refill_target.to_upper())
 		elif BTN_REFILL_COIN_RECT.has_point(pos):
 			_buy_powerup_with_coins(refill_target, 1, REFILL_COIN_COST, false)
@@ -3014,8 +3770,22 @@ func _on_press(pos: Vector2) -> void:
 		_on_shop_press(pos)
 		return
 
+	if _slot_rect(3).has_point(pos):
+		if dragging_slot == -1 and _can_hold():
+			hold_selecting = not hold_selecting
+			stage_intro_timer = 0.0
+			power_mode = PowerMode.NONE
+			sfx.button()
+		return
+	if hold_selecting:
+		hold_selecting = false
+		for slot in range(3):
+			if _slot_rect(slot).has_point(pos):
+				_hold(slot)
+				return
+
 	# Playing HUD buttons
-	if BTN_SHOP_RECT.has_point(pos):
+	if BTN_SHOP_RECT.has_point(pos + Vector2(0, _hud_lift())):
 		return_state = State.PLAYING
 		power_mode = PowerMode.NONE
 		dragging_slot = -1
@@ -3023,7 +3793,7 @@ func _on_press(pos: Vector2) -> void:
 		sfx.button()
 		return
 
-	if BTN_PAUSE_RECT.has_point(pos):
+	if BTN_PAUSE_RECT.has_point(pos + Vector2(0, _hud_lift())):
 		power_mode = PowerMode.NONE
 		dragging_slot = -1
 		state = State.PAUSED
@@ -3049,7 +3819,8 @@ func _on_press(pos: Vector2) -> void:
 		return
 
 	if BTN_SHUFFLE_RECT.has_point(pos):
-		_use_shuffle()
+		_cancel_pointer()
+		_open_shuffle()
 		return
 
 	if can_undo() and BTN_UNDO_RECT.has_point(pos):
@@ -3061,16 +3832,16 @@ func _on_press(pos: Vector2) -> void:
 		return
 
 	if power_mode != PowerMode.NONE:
-		var hc: Vector2i = _screen_to_cell(pos)
-		if _in_bounds(hc.x, hc.y):
-			_use_powerup_at(hc.x, hc.y)
-			return
 		power_mode = PowerMode.NONE
 		return
 
 	for i in range(3):
 		if tray[i] != null and _slot_rect(i).has_point(pos):
+			motion.lift = 0.0
+			motion.tilt = 0.0
 			dragging_slot = i
+			drag_valid = false
+			preview = {}
 			_drag_start_pos = pos
 			snap_back = {}
 			stage_intro_timer = 0.0
@@ -3117,17 +3888,14 @@ func _on_shop_press(pos: Vector2) -> void:
 					sfx.button()
 					_show_shop_toast("EQUIPPED: " + t["name"].to_upper())
 					_save_profile_only()
-				elif coins >= int(t["price"]):
-					coins -= int(t["price"])
-					unlocked_themes.append(tid)
-					_apply_theme(tid)
-					sfx.stage_clear()
-					_show_shop_toast("UNLOCKED: " + t["name"].to_upper())
-					_save_profile_only()
 				else:
-					sfx.invalid()
-					_show_shop_toast("NEED %d MORE COINS" % (int(t["price"]) - coins))
+					shop_world = tid
+					_track7("world_preview",{"world":tid})
+					panel7 = "world"
 				return
+		if BTN_TOOLKIT.has_point(pos):
+			_buy_toolkit()
+			return
 		if BTN_SHOP_GOTO_PACKS.has_point(pos):
 			shop_tab = 1
 			sfx.button()
@@ -3155,39 +3923,48 @@ func _on_shop_press(pos: Vector2) -> void:
 				return
 
 func _shop_powerup_card_rect(i: int) -> Rect2:
-	return Rect2(54.0 + i * 147.0, 244.0, 138.0, 214.0)
+	return Rect2(54.0 + i * 147.0, 236.0, 138.0, 244.0)
 
 func _shop_powerup_btn1_rect(i: int) -> Rect2:
 	var cr: Rect2 = _shop_powerup_card_rect(i)
-	return Rect2(cr.position.x + 10.0, cr.position.y + 126.0, cr.size.x - 20.0, 34.0)
+	return Rect2(cr.position.x + 10.0, cr.position.y + 124.0, cr.size.x - 20.0, 50.0)
 
 func _shop_powerup_btn3_rect(i: int) -> Rect2:
 	var cr: Rect2 = _shop_powerup_card_rect(i)
-	return Rect2(cr.position.x + 10.0, cr.position.y + 166.0, cr.size.x - 20.0, 38.0)
+	return Rect2(cr.position.x + 10.0, cr.position.y + 182.0, cr.size.x - 20.0, 50.0)
 
 func _shop_theme_rect(i: int) -> Rect2:
 	var col_i: int = i % 2
 	var row_i: int = int(i / 2)
-	return Rect2(54.0 + col_i * 222.0, 502.0 + row_i * 94.0, 210.0, 82.0)
+	return Rect2(54.0 + col_i * 222.0, 528.0 + row_i * 94.0, 210.0, 82.0)
 
 func _shop_product_rect(i: int) -> Rect2:
 	return Rect2(54.0, 258.0 + i * 96.0, 432.0, 82.0)
 
 func _on_move(pos: Vector2) -> void:
+	if state == State.PRACTICE and practice.dragging:
+		practice.pointer = pos
+		return
 	if state != State.PLAYING:
 		return
 	if power_mode != PowerMode.NONE:
-		hover_hammer_cell = _screen_to_cell(pos)
+		if impact_preview.is_empty():
+			hover_hammer_cell = _screen_to_cell(pos)
 		return
 	if dragging_slot != -1:
 		_update_drag(pos)
 
 func _on_release(pos: Vector2) -> void:
+	if state == State.PRACTICE and practice.dragging:
+		practice.drop(self, pos)
+		return
 	if state != State.PLAYING or dragging_slot == -1:
 		return
 	_update_drag(pos)
 	var slot: int = dragging_slot
 	dragging_slot = -1
+	if _slot_rect(3).has_point(pos) and _hold(slot):
+		return
 	if drag_valid:
 		_commit_move(slot, drag_anchor)
 	else:
@@ -3202,6 +3979,8 @@ func _on_release(pos: Vector2) -> void:
 		var dropped_over_board: bool = BOARD_FRAME_RECT.has_point(drag_pos)
 		if dropped_over_board:
 			sfx.invalid()
+			if not reduced_motion:
+				_spawn_shockwave(drag_pos, Color("FF647F"), 65, 0.19)
 		if analytics != null and (dropped_over_board or pos.distance_to(_drag_start_pos) >= 28.0):
 			var piece_sz: int = tray[slot]["cells"].size() if tray[slot] != null else 0
 			var metrics: Dictionary = _compute_board_metrics()
@@ -3248,14 +4027,18 @@ func _update_drag(pointer_pos: Vector2) -> void:
 	var piece: Dictionary = tray[dragging_slot]
 	var bounds: Vector2i = piece["bounds"]
 	var lift: float = compute_drag_lift(bounds.y, DisplayServer.is_touchscreen_available())
+	if motion.lift > 0 and not reduced_motion:
+		motion.tilt = clampf((pointer_pos.x-drag_pos.x)*0.003,-0.09,0.09)
 	drag_pos = pointer_pos + Vector2(0.0, lift)
 	var piece_px: Vector2 = Vector2(bounds.x * CELL_SIZE + (bounds.x - 1) * CELL_GAP, bounds.y * CELL_SIZE + (bounds.y - 1) * CELL_GAP)
 	var top_left: Vector2 = drag_pos - piece_px * 0.5
 	var fx: float = (top_left.x - BOARD_POS.x) / STEP
 	var fy: float = (top_left.y - BOARD_POS.y) / STEP
 	var snap: Dictionary = find_best_snap_anchor(grid, piece["cells"], fx, fy)
+	if drag_valid and snap.valid and drag_anchor == snap.anchor and not preview.is_empty() and not _slot_rect(3).has_point(pointer_pos):
+		return
 	drag_anchor = snap["anchor"]
-	drag_valid = bool(snap["valid"])
+	drag_valid = bool(snap["valid"]) and not _slot_rect(3).has_point(pointer_pos)
 	if drag_valid:
 		var placed: Array[Vector2i] = []
 		for c in piece["cells"]:
@@ -3265,8 +4048,35 @@ func _update_drag(pointer_pos: Vector2) -> void:
 		preview = {}
 
 func _process(delta: float) -> void:
+	growth.poll(self,delta)
+	menu_delta += delta
+	if not motion.advance(self, delta):
+		return
+	delta = menu_delta
+	menu_delta = 0.0
+	progress_clock -= delta
+	if progress_clock <= 0 and state in [State.TITLE,State.PROGRESS,State.STAGE_CLEAR,State.GAME_OVER]:
+		progress_clock = 1.0
+		progress.refresh(GameData.get_today_key())
 	_update_layout_offset()
-	time_elapsed += delta
+	if not reduced_motion:
+		time_elapsed += delta
+	else:
+		shake_mag = 0.0
+		current_shake = Vector2.ZERO
+		hitstop_timer = 0.0
+		board_flash_alpha = 0.0
+		score_pop = 0.0
+		particles.clear()
+		goal_orbs.clear()
+		snap_back.clear()
+		lightning_arcs.clear()
+		shockwaves.clear()
+		vfx_bursts.clear()
+		refract_waves.clear()
+		fever_embers.clear()
+		fly_tiles.clear()
+		beams.clear()
 	if splash_active:
 		splash_t += delta
 		if not splash_chime_played and splash_t >= 0.30:
@@ -3277,7 +4087,7 @@ func _process(delta: float) -> void:
 			splash_active = false
 	if shop_toast_timer > 0.0:
 		shop_toast_timer = maxf(0.0, shop_toast_timer - delta)
-	if tip_timer > 0.0:
+	if state == State.PLAYING and stage_intro_timer <= 0 and tip_timer > 0.0 and dragging_slot < 0:
 		tip_timer = maxf(0.0, tip_timer - delta)
 	if sfx != null:
 		sfx.set_music_mood(state == State.PLAYING, fever_active, is_daily_mode or is_challenge_stage)
@@ -3310,13 +4120,13 @@ func _process(delta: float) -> void:
 			goal_orbs.remove_at(i_o)
 		i_o -= 1
 
-	if fever_active and state == State.PLAYING and fever_embers.size() < 26 and randf() < delta * 18.0:
+	if not reduced_motion and fever_active and state == State.PLAYING and fever_embers.size() < [6,14,26][motion.quality] and motion.rng.randf() < delta * 18.0:
 		fever_embers.append({
-			"pos": Vector2(randf_range(BOARD_POS.x, BOARD_POS.x + BOARD_W), BOARD_POS.y + BOARD_W + 6.0),
-			"spd": randf_range(45.0, 110.0),
-			"r": randf_range(2.5, 5.5),
-			"life": randf_range(1.2, 2.2),
-			"col": Color("FFD86B") if randf() < 0.6 else Color("FF78A8"),
+			"pos": Vector2(motion.rng.randf_range(BOARD_POS.x, BOARD_POS.x + BOARD_W), BOARD_POS.y + BOARD_W + 6.0),
+			"spd": motion.rng.randf_range(45.0, 110.0),
+			"r": motion.rng.randf_range(2.5, 5.5),
+			"life": motion.rng.randf_range(1.2, 2.2),
+			"col": Color("FFD86B") if motion.rng.randf() < 0.6 else Color("FF78A8"),
 		})
 	var i_e: int = fever_embers.size() - 1
 	while i_e >= 0:
@@ -3330,64 +4140,80 @@ func _process(delta: float) -> void:
 
 	# Animate living theme backdrop particles (stars, sunset bokeh, Sakura petals, Cyber sparks)
 	for ap in ambient_particles:
-		if theme_id == "sakura":
+		if reduced_motion or motion.quality == 0:
+			break
+		if theme.id == "sakura":
 			ap["x"] = fmod(float(ap["x"]) + delta * 18.0 + VIEW_W, VIEW_W)
 			ap["y"] = fmod(float(ap["y"]) + delta * float(ap["spd"]) * 0.75 + VIEW_H, VIEW_H)
 			ap["rot"] = float(ap["rot"]) + delta * 1.4
-		elif theme_id == "sunset" or theme_id == "cyber":
+		elif theme.id == "sunset" or theme.id == "cyber":
 			ap["y"] = fmod(float(ap["y"]) - delta * float(ap["spd"]) * 0.8 + VIEW_H, VIEW_H)
 		else:
 			ap["ph"] = float(ap["ph"]) + delta * 2.4
 
 	# Tight, critically-damped elastic pop (snappy settle in ~0.18s — zero wide sideways wobble!)
-	var dt_c: float = minf(delta, 0.033)
-	var damp: float = exp(-24.0 * dt_c)
-	for y in range(GRID_SIZE):
-		for x in range(GRID_SIZE):
-			if grid[y][x] != null:
-				var cell: Dictionary = grid[y][x]
-				var sx: float = float(cell.get("sx", 1.0))
-				var sy: float = float(cell.get("sy", 1.0))
-				var vx: float = float(cell.get("vx", 0.0))
-				var vy: float = float(cell.get("vy", 0.0))
-				if absf(sx - 1.0) > 0.002 or absf(vx) > 0.01:
-					vx = (vx + (1.0 - sx) * 220.0 * dt_c) * damp
-					sx = clampf(sx + vx * dt_c, 0.85, 1.24)
-					cell["sx"] = sx
-					cell["vx"] = vx
-				else:
-					cell["sx"] = 1.0
-					cell["vx"] = 0.0
-				if absf(sy - 1.0) > 0.002 or absf(vy) > 0.01:
-					vy = (vy + (1.0 - sy) * 220.0 * dt_c) * damp
-					sy = clampf(sy + vy * dt_c, 0.85, 1.24)
-					cell["sy"] = sy
-					cell["vy"] = vy
-				else:
-					cell["sy"] = 1.0
-					cell["vy"] = 0.0
-				var ox: float = float(cell.get("ox", 0.0))
-				var oy: float = float(cell.get("oy", 0.0))
-				if absf(ox) > 0.05 or absf(oy) > 0.05:
-					var k_o: float = minf(1.0, delta * 18.0)
-					cell["ox"] = lerpf(ox, 0.0, k_o)
-					cell["oy"] = lerpf(oy, 0.0, k_o)
-				else:
-					cell["ox"] = 0.0
-					cell["oy"] = 0.0
-				if float(cell.get("flash", 0.0)) > 0.0:
-					cell["flash"] = maxf(0.0, float(cell["flash"]) - delta * 3.2)
+	if state == State.PLAYING:
+		var dt_c: float = minf(delta, 0.033)
+		var damp: float = exp(-24.0 * dt_c)
+		for y in range(GRID_SIZE):
+			for x in range(GRID_SIZE):
+				if grid[y][x] != null:
+					var cell: Dictionary = grid[y][x]
+					if cell.get("sx",1.0) == 1.0 and cell.get("sy",1.0) == 1.0 and cell.get("vx",0.0) == 0.0 and cell.get("vy",0.0) == 0.0 and cell.get("ox",0.0) == 0.0 and cell.get("oy",0.0) == 0.0 and cell.get("flash",0) <= 0:
+						continue
+					if reduced_motion:
+						cell.sx = 1.0
+						cell.sy = 1.0
+						cell.vx = 0.0
+						cell.vy = 0.0
+						cell.ox = 0.0
+						cell.oy = 0.0
+						cell.flash = 0.0
+						continue
+					var sx: float = float(cell.get("sx", 1.0))
+					var sy: float = float(cell.get("sy", 1.0))
+					var vx: float = float(cell.get("vx", 0.0))
+					var vy: float = float(cell.get("vy", 0.0))
+					if absf(sx - 1.0) > 0.002 or absf(vx) > 0.01:
+						vx = (vx + (1.0 - sx) * 220.0 * dt_c) * damp
+						sx = clampf(sx + vx * dt_c, 0.85, 1.24)
+						cell["sx"] = sx
+						cell["vx"] = vx
+					else:
+						cell["sx"] = 1.0
+						cell["vx"] = 0.0
+					if absf(sy - 1.0) > 0.002 or absf(vy) > 0.01:
+						vy = (vy + (1.0 - sy) * 220.0 * dt_c) * damp
+						sy = clampf(sy + vy * dt_c, 0.85, 1.24)
+						cell["sy"] = sy
+						cell["vy"] = vy
+					else:
+						cell["sy"] = 1.0
+						cell["vy"] = 0.0
+					var ox: float = float(cell.get("ox", 0.0))
+					var oy: float = float(cell.get("oy", 0.0))
+					if absf(ox) > 0.05 or absf(oy) > 0.05:
+						var k_o: float = minf(1.0, delta * 18.0)
+						cell["ox"] = lerpf(ox, 0.0, k_o)
+						cell["oy"] = lerpf(oy, 0.0, k_o)
+					else:
+						cell["ox"] = 0.0
+						cell["oy"] = 0.0
+					if float(cell.get("flash", 0.0)) > 0.0:
+						cell["flash"] = maxf(0.0, float(cell["flash"]) - delta * 3.2)
 
-	for i in range(3):
-		if tray[i] != null:
-			tray[i]["scale"] = lerpf(tray[i]["scale"], 1.0, minf(1.0, delta * 12.0))
+		for i in range(3):
+			if tray[i] != null:
+				tray[i]["scale"] = lerpf(tray[i]["scale"], 1.0, minf(1.0, delta * 12.0))
 
 	var i_p: int = particles.size() - 1
 	while i_p >= 0:
 		var p: Dictionary = particles[i_p]
 		p["life"] -= delta
 		if p["life"] <= 0.0:
-			particles.remove_at(i_p)
+			motion.recycle(p)
+			particles[i_p] = particles.back()
+			particles.pop_back()
 		else:
 			var kind_p: String = str(p.get("kind", "dot"))
 			p["vel"].y += (160.0 if kind_p == "sparkle" else 460.0) * delta
@@ -3423,7 +4249,7 @@ func _process(delta: float) -> void:
 
 	# Compute one shared shake vector per frame so base gems & shader layers stay 100% locked together!
 	if shake_mag > 0.2:
-		current_shake = Vector2(randf_range(-shake_mag, shake_mag), randf_range(-shake_mag, shake_mag))
+		current_shake = Vector2(motion.rng.randf_range(-shake_mag, shake_mag), motion.rng.randf_range(-shake_mag, shake_mag))
 	else:
 		current_shake = Vector2.ZERO
 
@@ -3431,23 +4257,29 @@ func _process(delta: float) -> void:
 	if _bg_shader_mat != null:
 		_bg_shader_mat.set_shader_parameter("u_time", time_elapsed)
 		_bg_shader_mat.set_shader_parameter("u_fever", _fever_blend)
+		_bg_shader_mat.set_shader_parameter("u_impact",0.0 if reduced_motion else board_flash_alpha)
 	if _ice_shader_mat != null:
 		_ice_shader_mat.set_shader_parameter("u_time", time_elapsed)
+		_ice_shader_mat.set_shader_parameter("fine_crystals",motion.quality==2)
 	if _vfx_shader_mat != null:
 		_vfx_shader_mat.set_shader_parameter("u_time", time_elapsed)
 
 	var board_fx_on: bool = _shaders_active_for_board()
+	if motion.glints != null:
+		motion.glints.visible = board_fx_on and not reduced_motion and motion.glints.material != null
+		if motion.glints.visible:
+			motion.glints.queue_redraw()
 	if _bg_shader_layer != null:
-		_bg_shader_layer.visible = _bg_shader_mat != null
+		_bg_shader_layer.visible = _bg_shader_mat != null and motion.quality > 0
 		if _bg_shader_layer.visible:
 			_bg_shader_layer.queue_redraw()
 	if _ice_shader_layer != null:
-		_ice_shader_layer.visible = board_fx_on
-		if board_fx_on:
+		_ice_shader_layer.visible = board_fx_on and motion.quality > 0
+		if _ice_shader_layer.visible:
 			_ice_shader_layer.queue_redraw()
 	if _vfx_shader_layer != null:
-		_vfx_shader_layer.visible = board_fx_on
-		if board_fx_on:
+		_vfx_shader_layer.visible = board_fx_on and motion.quality > 0
+		if _vfx_shader_layer.visible:
 			_vfx_shader_layer.queue_redraw()
 	if _shockwave_shader_layer != null:
 		_shockwave_shader_layer.visible = board_fx_on and not refract_waves.is_empty() and _shockwave_shader_mat != null
@@ -3492,7 +4324,7 @@ func _process(delta: float) -> void:
 		if txt["t"] >= txt["dur"]:
 			float_texts.remove_at(i_t)
 		else:
-			txt["pos"].y -= 52.0 * delta
+			txt["pos"].y -= (0.0 if reduced_motion else 42.0) * delta
 		i_t -= 1
 
 	queue_redraw()
@@ -3554,8 +4386,17 @@ func _draw_glossy_btn(rect: Rect2, base: Color, radius: int, lip_h: float = 4.5,
 	_draw_box(rect, base.darkened(0.42), radius)
 	var face := Rect2(rect.position.x, rect.position.y, rect.size.x, rect.size.y - lip_h)
 	_draw_box(face, base, radius, border_col, border_w)
-	var gloss := Rect2(face.position.x + 6.0, face.position.y + 3.0, face.size.x - 12.0, maxf(5.0, face.size.y * 0.36))
-	_draw_box(gloss, Color(1.0, 1.0, 1.0, 0.20), maxi(3, radius - 4))
+	_draw_box(Rect2(face.position.x + radius, face.position.y + 2, face.size.x - 2 * radius, 2), Color(1, 1, 1, 0.12), 1)
+
+func _ui_button(rect: Rect2, label: String, size: int, primary := false) -> void:
+	if not reduced_motion and motion.press_time > 0 and rect.has_point(motion.tap):
+		rect = rect.grow(-3.0*sin(PI*motion.press_time/0.16))
+	if primary:
+		_draw_glossy_btn(rect, Ui.MINT, 22, 5, Color("BEFFEF"), 2)
+	else:
+		_draw_box(rect, Ui.PANEL, 17, Ui.EDGE, 1)
+	if not label.is_empty():
+		Ui.fit(self, rect.get_center() - Vector2(0, 2 if primary else 0), label, size, rect.size.x - 16, Ui.INK if primary else Ui.WHITE)
 
 func _draw_crown_icon(center: Vector2, col: Color, sz: float = 28.0) -> void:
 	if _draw_ui_icon("crown", center, sz):
@@ -3613,6 +4454,8 @@ func _draw_text_left(pos: Vector2, text: String, size: int, col: Color, bold: bo
 	draw_string(f, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, col)
 
 func _draw_star(center: Vector2, r_outer: float, r_inner: float, points: int, rot: float, col: Color) -> void:
+	if r_outer < 0.75 or r_inner < 0.22 or col.a <= 0.01:
+		return
 	var pts := PackedVector2Array()
 	for i in range(points * 2):
 		var a: float = rot + float(i) * PI / float(points)
@@ -3696,6 +4539,12 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 		_draw_box(r, Color(base.r, base.g, base.b, alpha), rad)
 
 	var body := r.grow(-2.0)
+	if theme.id == "cyber":
+		_draw_dyn_box(body,Color.TRANSPARENT,6,Color(_theme_hi(color_idx),0.8*alpha),2)
+	elif theme.id == "sunset":
+		draw_rect(Rect2(body.position+sz*0.12,sz*Vector2(0.33,0.07)),Color(1,1,1,0.58*alpha))
+	elif theme.id == "sakura":
+		draw_circle(body.position+sz*0.18,sz.x*0.075,Color(1,0.94,0.98,0.58*alpha))
 
 	# Tier 2 (3D Faceted Diamond Core) & Tier 3 (3D Prismatic Star Core) strictly inside gem face!
 	if tier == 2:
@@ -3741,7 +4590,7 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 		_draw_dyn_box(r, Color(1, 1, 1, clampf(flash * alpha, 0.0, 0.85)), rad)
 
 	# Realistic Frosted Ice Crystal Overlay (handled by GPU Voronoi Ice Shader during active gameplay; baked fallback behind modals/How-To!)
-	if ice and alpha > 0.8 and not _shaders_active_for_board():
+	if ice and alpha > 0.8 and (motion.quality == 0 or not _shaders_active_for_board()):
 		if gem_art != null and gem_art.ice_overlay_texture != null:
 			draw_texture_rect(gem_art.ice_overlay_texture, r, false)
 		var glint_t: float = fmod(time_elapsed * 1.4 + rect.position.x * 0.02 + rect.position.y * 0.015, 3.0)
@@ -3769,13 +4618,13 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 
 func _draw_living_backdrop() -> void:
 	# When GPU living_backdrop.gdshader is active on _bg_shader_layer (z = -2), let it render the animated nebula/aurora!
-	if _bg_shader_mat == null:
+	if _bg_shader_mat == null or motion.quality == 0:
 		if gem_art != null and gem_art.backdrop_texture != null:
 			draw_texture_rect(gem_art.backdrop_texture, Rect2(Vector2.ZERO, viewport_sz), false)
 		else:
 			draw_rect(Rect2(Vector2.ZERO, viewport_sz), theme["bg"], true)
 
-	if theme_id == "cyber":
+	if theme.id == "cyber":
 		var gc := Color(0.0, 0.88, 1.0, 0.07)
 		var step_g: float = 64.0
 		var shift_y: float = fmod(time_elapsed * 14.0, step_g)
@@ -3790,7 +4639,7 @@ func _draw_living_backdrop() -> void:
 		for ap in ambient_particles:
 			var p: Vector2 = layout_offset + Vector2(ap["x"], ap["y"])
 			draw_rect(Rect2(p, Vector2(3.0, 8.0)), Color(0.0, 0.95, 1.0, 0.30), true)
-	elif theme_id == "sakura":
+	elif theme.id == "sakura":
 		for ap in ambient_particles:
 			var p: Vector2 = layout_offset + Vector2(ap["x"] + sin(time_elapsed * 1.6 + float(ap["ph"])) * 12.0, ap["y"])
 			var rot: float = float(ap["rot"])
@@ -3802,7 +4651,7 @@ func _draw_living_backdrop() -> void:
 				p + Vector2(cos(rot - 1.4), sin(rot - 1.4)) * sz * 0.55,
 			])
 			draw_colored_polygon(pts, Color(1.0, 0.72, 0.84, 0.40))
-	elif theme_id == "sunset":
+	elif theme.id == "sunset":
 		var hy: float = layout_offset.y + 620.0
 		for si in range(4):
 			draw_line(Vector2(0.0, hy + si * 30.0), Vector2(viewport_sz.x, hy + si * 30.0), Color(1.0, 0.55, 0.25, 0.08 - si * 0.014), 2.0)
@@ -3818,35 +4667,47 @@ func _draw_living_backdrop() -> void:
 func _draw() -> void:
 	_draw_living_backdrop()
 
-	var shake: Vector2 = current_shake
-
 	_cur_draw_origin = layout_offset
-	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
-	_draw_hud()
+	draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
+	var overlay_from_run := state in [State.SHOP, State.IAP_CONFIRM, State.EXIT_CONFIRM, State.CONFIRM_RESET, State.HOW_TO_PLAY] and return_state in [State.PLAYING, State.PAUSED]
+	if state in [State.PLAYING, State.PAUSED, State.STAGE_CLEAR, State.GAME_OVER, State.REFILL] or overlay_from_run:
+		_draw_hud()
+		_cur_draw_origin = layout_offset + current_shake
+		draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE * layout_scale)
+		_draw_board()
+		motion.board(self)
+		_draw_effects()
+		_cur_draw_origin = layout_offset
+		draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
+		_draw_charge_bar()
+		_draw_tray()
+		_draw_goal_orbs()
+		if state == State.PLAYING:
+			motion.reward_overlay(self)
+		_draw_drag_guide()
+		if not _shaders_active_for_board():
+			_draw_dragged_piece()
+			if state == State.PLAYING and stage_intro_timer > 0.01:
+				_draw_stage_intro_banner()
+	elif state in [State.SHOP, State.IAP_CONFIRM]:
+		Ui.sky(self)
 
-	_cur_draw_origin = layout_offset + shake
-	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
-	_draw_board()
-	_draw_effects()
-
-	_cur_draw_origin = layout_offset
-	draw_set_transform(_cur_draw_origin, 0.0, Vector2.ONE)
-	_draw_charge_bar()
-	_draw_tray()
-	_draw_goal_orbs()
-	_draw_drag_guide()
-	if not _shaders_active_for_board():
-		_draw_dragged_piece()
-		if state == State.PLAYING and stage_intro_timer > 0.01:
-			_draw_stage_intro_banner()
-		elif state == State.PLAYING and tip_timer > 0.01:
-			_draw_contextual_tip_banner()
-
+	var entrance := motion.enter/0.20 if not reduced_motion and state != State.PLAYING and motion.finish_time <= 0 else 0.0
+	if entrance > 0:
+		var z := 1.0-0.032*entrance*entrance
+		_cur_draw_origin = layout_offset + Vector2(270*(1-z),24*entrance*entrance)*layout_scale
+		draw_set_transform(_cur_draw_origin,0,Vector2.ONE*z*layout_scale)
 	match state:
 		State.TITLE: _draw_title_overlay()
-		State.DAILY_LOGIN: _draw_daily_login_overlay()
-		State.STAGE_CLEAR: _draw_stage_clear_overlay()
-		State.GAME_OVER: _draw_game_over_overlay()
+		State.PROGRESS: progress_ui.draw(self)
+		State.SETTINGS: _draw_pause_overlay()
+		State.PRACTICE: practice.draw(self)
+		State.STAGE_CLEAR:
+			if motion.finish_time <= 0:
+				_draw_stage_clear_overlay()
+		State.GAME_OVER:
+			if motion.finish_time <= 0:
+				_draw_game_over_overlay()
 		State.PAUSED: _draw_pause_overlay()
 		State.REFILL: _draw_refill_overlay()
 		State.SHOP: _draw_shop_overlay()
@@ -3856,8 +4717,6 @@ func _draw() -> void:
 		State.EXIT_CONFIRM:
 			if return_state == State.PAUSED:
 				_draw_pause_overlay()
-			elif return_state == State.DAILY_LOGIN:
-				_draw_daily_login_overlay()
 			else:
 				_draw_title_overlay()
 			_draw_exit_confirm_overlay()
@@ -3871,9 +4730,16 @@ func _draw() -> void:
 			if return_state == State.PAUSED:
 				_draw_pause_overlay()
 			else:
-				_draw_title_overlay()
+				Ui.sky(self)
 			_draw_how_to_play_overlay()
 
+	_cur_draw_origin = layout_offset
+	draw_set_transform(layout_offset,0,Vector2.ONE*layout_scale)
+	if entrance > 0 or motion.theme_time > 0:
+		draw_rect(Rect2(-layout_offset/layout_scale,viewport_sz/layout_scale),Color(0.04,0.06,0.16,0.48*entrance+motion.theme_time))
+	if not splash_active and not monet.mock_ad_active and state != State.PLAYING and motion.finish_time <= 0:
+		motion.reward_overlay(self)
+	Lab.draw(self)
 	if monet.mock_ad_active:
 		_draw_mock_ad_overlay()
 
@@ -3883,92 +4749,27 @@ func _draw() -> void:
 	_cur_draw_origin = Vector2.ZERO
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+func _hud_lift() -> float:
+	return 50.0 if vertical_room >= 55.0 else 0.0
+
 func _draw_hud() -> void:
-	# Best score card (left) with glossy bevel + golden Crown!
-	var best_r := Rect2(24, 28, 128, 54)
-	_draw_glossy_btn(best_r, theme["card_bg"].lightened(0.08), 16, 4.0, theme["card_border"].lightened(0.12), 1)
-	_draw_crown_icon(Vector2(best_r.position.x + 24.0, best_r.position.y + 25.0), Color("FFD86B"))
-	_draw_text_centered(Vector2(best_r.position.x + 78.0, best_r.position.y + 15.0), "BEST", 12, Color("A5B4DE"), false)
-	_draw_text_shadow(Vector2(best_r.position.x + 78.0, best_r.position.y + 36.0), str(best_score), 18, Color("FFE48A"))
+	var lift := _hud_lift()
+	draw_set_transform(layout_offset - Vector2(0, lift * layout_scale), 0.0, Vector2.ONE * layout_scale)
+	Ui.hud(self)
+	draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
+	if lift > 0:
+		var hint := tip_text if tip_timer > 0.0 else _stage_goal_hint()
+		if motion.finish_time > 0:
+			hint = ""
+		Ui.fit(self, Vector2(270, 157), hint, 18, 478, Ui.GOLD if tip_timer > 0.0 else Ui.SUB)
 
-	# Main score (center) — chunky ExtraBold with soft drop shadow!
-	var s_scale: float = 1.0 + score_pop * 0.16
-	var s_txt: String = str(int(round(display_score)))
-	var s_size: int = int(round(42.0 * s_scale))
-	_draw_text_shadow(Vector2(VIEW_W * 0.5, 50), s_txt, s_size, Color.WHITE, true, 3.0)
-	if combo >= 1 and state == State.PLAYING:
-		var pill_col: Color = Color("FFD86B") if fever_active else (Color("7CF5FF") if combo >= 2 else Color("9EB0DC"))
-		var grace_txt: String = "  • HOLD" if (combo_grace > 0 and combo >= 2) else ""
-		var lbl: String = ("FEVER x2 • COMBO x%d" % combo) if fever_active else ("COMBO x%d%s" % [combo, grace_txt])
-		var extra_w: float = 20.0 if fever_active else 0.0
-		var pw: float = font_bold.get_string_size(lbl, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 26.0 + extra_w
-		var pr := Rect2(VIEW_W * 0.5 - pw * 0.5, 81.0, pw, 25.0)
-		_draw_box(pr, Color("3A280A") if fever_active else Color("141B30"), 12, pill_col, 2 if fever_active else 1)
-		if fever_active:
-			_draw_ui_icon("flame", Vector2(pr.position.x + 15.0, pr.get_center().y - 1.0), 20.0)
-			_draw_text_shadow(pr.get_center() + Vector2(8.0, 0.0), lbl, 13, pill_col, true, 1.5)
-		else:
-			_draw_text_shadow(pr.get_center(), lbl, 13, pill_col, true, 1.5)
-	elif state == State.PLAYING:
-		var mult_hint: String = "DRAG A BLOCK UP TO START" if first_move_guide else "Fuse + Clear = SUPERFUSE!"
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 95), mult_hint, 13, Color("A4B5E2"), false)
-
-	# Glossy Coin + Shop pill (top-right) with bright emerald '+' badge!
-	_draw_glossy_btn(BTN_SHOP_RECT, theme["card_bg"].lightened(0.08), 16, 4.0, Color("F5A623"), 1)
-	_draw_coin_icon(Vector2(BTN_SHOP_RECT.position.x + 20.0, BTN_SHOP_RECT.get_center().y - 1.0), 10.0)
-	_draw_text_shadow(Vector2(BTN_SHOP_RECT.position.x + 60.0, BTN_SHOP_RECT.get_center().y - 1.0), str(coins), 16, Color("FFE68A"))
-	var plus_c := Vector2(BTN_SHOP_RECT.position.x + BTN_SHOP_RECT.size.x - 15.0, BTN_SHOP_RECT.get_center().y - 1.0)
-	draw_circle(plus_c, 10.0, Color("2ED8A3"))
-	_draw_text_centered(plus_c, "+", 15, Color("0D241C"))
-
-	# Glossy 3D Settings / Pause Gear button (48x48)
-	_draw_glossy_btn(BTN_PAUSE_RECT, theme["card_bg"].lightened(0.12), 14, 4.0, theme["card_border"].lightened(0.18), 1)
-	_draw_gear_icon(BTN_PAUSE_RECT.get_center() + Vector2(0, -1.5), Color("E0E8FF"))
-
-	# BIG 3D Glossy Goal Card (expands full-width on Stage 1 before Bounty unlocks on Stage 2!)
-	var show_bounty: bool = _is_bounty_unlocked()
-	var g_rect: Rect2 = GOAL_CARD_RECT if show_bounty else GOAL_CARD_FULL_RECT
-	var g_col: Color = _stage_goal_color()
-	var g_base: Color = theme["card_bg"].lightened(0.08)
-	var g_bd: Color = g_col.lightened(0.25) if goal_pulse > 0.05 else Color(g_col.r, g_col.g, g_col.b, 0.85)
-	if goal_pulse > 0.05:
-		_draw_dyn_box(g_rect, g_base.lerp(g_col.darkened(0.45), goal_pulse * 0.55), 18, g_bd, 2)
-	else:
-		_draw_glossy_btn(g_rect, g_base, 18, 4.0, g_bd, 2)
-
-	var sb_rect := Rect2(g_rect.position.x + 9.0, g_rect.position.y + 7.0, 68.0, 46.0)
-	var is_chest_stg: bool = (not is_daily_mode and stage % 3 == 0)
-	_draw_glossy_btn(sb_rect, Color("6B4D14") if is_chest_stg else Color("2E3E78"), 12, 3.0, Color("FFD86B") if is_chest_stg else Color("5C76CC"), 1)
-	var stg_top_lbl: String = "DAILY" if is_daily_mode else ("CHEST" if is_chest_stg else ("2x STG" if is_challenge_stage else "STAGE"))
-	_draw_text_centered(Vector2(sb_rect.get_center().x, sb_rect.position.y + 12.0), stg_top_lbl, 11, Color("FFE68A") if (is_chest_stg or is_challenge_stage or is_daily_mode) else Color("C4D4FF"), false)
-	_draw_text_shadow(Vector2(sb_rect.get_center().x, sb_rect.position.y + 30.0), "!" if is_daily_mode else str(stage), 20, Color.WHITE, true, 1.5)
-
-	var tx: float = g_rect.position.x + 88.0
-	var tw: float = g_rect.size.x - 102.0
-	_draw_text_shadow(Vector2(tx + tw * 0.5, g_rect.position.y + 15.0), _stage_goal_title(), 16, Color.WHITE, true, 1.5)
-	var gp_ratio: float = clampf(display_goal_prog / float(maxi(1, stage_goal_target)), 0.0, 1.0)
-	var gp_bg := Rect2(tx, g_rect.position.y + 27.0, tw, 14.0)
-	_draw_box(gp_bg, Color("0D1120"), 7, Color("293252"), 1)
-	if gp_ratio > 0.01:
-		var fill_w: float = maxf(16.0, (gp_bg.size.x - 4.0) * gp_ratio)
-		var fill_r := Rect2(gp_bg.position.x + 2.0, gp_bg.position.y + 2.0, fill_w, 10.0)
-		_draw_box(fill_r, g_col, 5)
-		_draw_box(Rect2(fill_r.position.x + 3.0, fill_r.position.y + 1.5, maxf(6.0, fill_r.size.x - 6.0), 3.5), Color(1, 1, 1, 0.35), 2)
-	_draw_text_centered(Vector2(tx + tw * 0.5, g_rect.position.y + 51.0), _stage_goal_hint(), 12, Color("C2D0F5"), false)
-
-	# 3D Glossy Rotating Color Bounty Card (introduced cleanly from Stage 2+ / Daily Mode)
-	if show_bounty:
-		var b_col: Color = _theme_color(bounty_color)
-		_draw_glossy_btn(BOUNTY_CARD_RECT, theme["card_bg"].lightened(0.08), 18, 4.0, b_col, 2)
-		_draw_text_centered(Vector2(BOUNTY_CARD_RECT.get_center().x, BOUNTY_CARD_RECT.position.y + 14.0), "BOUNTY", 12, Color("C8D4F5"), false)
-		var gem_r := Rect2(BOUNTY_CARD_RECT.get_center().x - 38.0, BOUNTY_CARD_RECT.position.y + 25.0, 28.0, 28.0)
-		if gem_art != null and bounty_color < gem_art.gem_textures.size():
-			draw_texture_rect(gem_art.gem_textures[bounty_color], gem_r, false)
-		else:
-			draw_circle(gem_r.get_center(), 11.0, b_col)
-		_draw_text_shadow(Vector2(BOUNTY_CARD_RECT.get_center().x + 17.0, BOUNTY_CARD_RECT.position.y + 38.0), "x2", 21, b_col.lightened(0.40), true, 1.5)
+func _visible_grid() -> Array:
+	if state == State.STAGE_CLEAR and motion.finish_time > 0 and not motion.finished_grid.is_empty():
+		return motion.finished_grid
+	return grid
 
 func _draw_board() -> void:
+	var visible_grid := _visible_grid()
 	# Tactile 3D beveled board housing with outer drop shadow + carved recessed sockets!
 	_draw_box(Rect2(BOARD_FRAME_RECT.position.x, BOARD_FRAME_RECT.position.y + 6.0, BOARD_FRAME_RECT.size.x, BOARD_FRAME_RECT.size.y), Color(0.01, 0.02, 0.05, 0.48), 22)
 	if power_mode != PowerMode.NONE:
@@ -4003,22 +4804,32 @@ func _draw_board() -> void:
 
 	for y in range(GRID_SIZE):
 		for x in range(GRID_SIZE):
-			if grid[y][x] != null:
-				var cell: Dictionary = grid[y][x]
+			if visible_grid[y][x] != null:
+				var cell: Dictionary = visible_grid[y][x]
 				var sx: float = float(cell.get("sx", 1.0))
 				var sy: float = float(cell.get("sy", 1.0))
 				var off := Vector2(float(cell.get("ox", 0.0)), float(cell.get("oy", 0.0)))
 				if bool(cell.get("stone", false)):
 					_draw_stone_tile(_cell_rect(x, y), cell["flash"], sx, sy, off)
+					if cell.ice:
+						_draw_dyn_box(_cell_rect(x,y),Color("84DBFF55"),10,Color("B2E9FF"),3)
 				else:
 					_draw_tile(_cell_rect(x, y), cell["color"], cell["tier"], 1.0, cell["flash"], sx, sy, int(cell.get("hazard", 0)), int(cell.get("hazard_max", 8)), bool(cell.get("ice", false)), off)
 
+	if not drag_valid and dragging_slot >= 0 and BOARD_FRAME_RECT.has_point(drag_pos):
+		var b: Vector2i = tray[dragging_slot].bounds
+		var point := drag_pos - Vector2(b - Vector2i.ONE) * STEP * 0.5
+		var cell := _screen_to_cell(point)
+		for c in tray[dragging_slot].cells:
+			var blocked: Vector2i = cell + c
+			if _in_bounds(blocked.x, blocked.y) and grid[blocked.y][blocked.x] != null:
+				_draw_box(_cell_rect(blocked.x, blocked.y).grow(2), Color("FF617B55"), 12, Color("FF8294"), 3)
 	if drag_valid and dragging_slot != -1:
 		var piece: Dictionary = tray[dragging_slot]
 		for c in piece["cells"]:
-			_draw_tile(_cell_rect(drag_anchor.x + c.x, drag_anchor.y + c.y), piece["color"], 1, 0.48, 0.10, 0.96, 0.96)
+			_draw_tile(_cell_rect(drag_anchor.x + c.x, drag_anchor.y + c.y), preview["color"], 1, 0.82, 0.10, 0.96, 0.96)
 
-		var pulse2: float = 0.55 + 0.45 * sin(time_elapsed * 12.0)
+		var pulse2: float = 0.8 + 0.18 * sin(time_elapsed * 7.0)
 		for f in preview["fuses"]:
 			var f_col: Color = _theme_color(f["color"]).lightened(0.45)
 			f_col.a = pulse2
@@ -4032,62 +4843,23 @@ func _draw_board() -> void:
 		for cl in preview["cleared_cells"]:
 			_draw_dyn_box(_cell_rect(cl.x, cl.y), Color(1, 1, 1, 0.18 * pulse2), 9, Color(1, 1, 1, 0.72 * pulse2), 2)
 
-		var badge: String = ""
-		var b_col: Color = Color.WHITE
-		if preview["nova_sources"].size() > 0:
-			badge = "COLOR NOVA!"
-		elif preview["fuses"].size() > 0 and preview["fuses"][0]["overload"]:
-			badge = "OVERLOAD NOVA!"
-		elif preview["fuses"].size() > 0 and preview["cleared_cells"].size() > 0:
-			badge = "SUPERFUSE! x1.5"
-			b_col = Color("FFE68A")
-		elif preview["zap_sources"].size() > 0:
-			badge = "3x3 BLAST!"
-			b_col = Color("FFE070")
-		elif preview["lines_count"] >= 4:
-			badge = "QUAD CLEAR!"
-			b_col = Color("FF9CE6")
-		elif preview["lines_count"] == 3:
-			badge = "TRIPLE CLEAR!"
-			b_col = Color("FFE48A")
-		elif preview["lines_count"] == 2:
-			badge = "DOUBLE CLEAR!"
-			b_col = Color("A8FFCF")
-		elif preview["fuses"].size() >= 1 and bool(preview["fuses"][0].get("mega", false)):
-			badge = "MEGA 5+ -> T3!"
-			b_col = Color("FFE68A")
-		elif preview["fuses"].size() >= 2:
-			badge = "CHAIN FUSE!"
-			b_col = Color("FFE48A")
-		elif preview["fuses"].size() == 1:
-			badge = "FUSE -> T%d!" % int(preview["fuses"][0]["new_tier"])
-			b_col = _theme_color(preview["fuses"][0]["color"]).lightened(0.4)
-		elif preview["lines_count"] == 1:
-			badge = "CLEAR!"
-			b_col = Color("A8FFCF")
-
-		var goal_hits: int = 0
-		if stage_goal_kind == "fuse": goal_hits = preview["fuses"].size()
-		elif stage_goal_kind == "defuse": goal_hits = int(preview.get("defused_count", 0))
-		elif stage_goal_kind == "ice": goal_hits = preview.get("ice_cracked_cells", []).size()
-		elif stage_goal_kind == "lines": goal_hits = int(preview["lines_count"])
-		elif stage_goal_kind == "nova": goal_hits = preview["nova_sources"].size()
-
-		if badge != "":
-			var top_c: Vector2 = _cell_center(drag_anchor.x, drag_anchor.y) + Vector2(CELL_SIZE * 0.4, -CELL_SIZE * 0.92)
-			top_c.x = clampf(top_c.x, 108.0, VIEW_W - 108.0)
-			top_c.y = maxf(BOARD_POS.y + 16.0, top_c.y)
-			if goal_hits > 0:
-				badge = "%s  •  GOAL +%d!" % [badge, goal_hits]
-			var bw: float = font_bold.get_string_size(badge, HORIZONTAL_ALIGNMENT_CENTER, -1, 14).x + 24.0
-			_draw_dyn_box(Rect2(top_c.x - bw * 0.5, top_c.y - 13.0, bw, 26.0), Color(0.06, 0.08, 0.14, 0.94), 13, b_col, 2)
-			_draw_text_centered(top_c, badge, 14, b_col)
+		for p in preview.ice_cracked_cells:
+			_draw_dyn_box(_cell_rect(p.x, p.y), Color("82F4FF38"), 10, Color("95FAFF"), 3)
+		for f in preview.fuses:
+			if not preview.cleared_cells.has(f.anchor):
+				_draw_tile(_cell_rect(f.anchor.x, f.anchor.y), f.color, f.new_tier, 0.95)
+		for c in piece.cells:
+			var p: Vector2i = drag_anchor + c
+			_draw_dyn_box(_cell_rect(p.x, p.y), Color.TRANSPARENT, 11, Ui.MINT, 3)
 
 	if board_flash_alpha > 0.01:
 		var bf: Color = board_flash_col
 		bf.a = clampf(board_flash_alpha * 0.35, 0.0, 0.4)
 		_draw_dyn_box(BOARD_FRAME_RECT, bf, 20)
 
+	if power_mode != PowerMode.NONE and not impact_preview.is_empty():
+		for cell in impact_preview.hits:
+			_draw_dyn_box(_cell_rect(cell.x,cell.y),Color("57FFBF33"),11,Ui.MINT,2)
 	if power_mode == PowerMode.BOMB and _in_bounds(hover_hammer_cell.x, hover_hammer_cell.y):
 		for dy in range(-1, 2):
 			for dx in range(-1, 2):
@@ -4111,58 +4883,40 @@ func _draw_board() -> void:
 						_draw_box(_cell_rect(xx, yy), Color(1.0, 1.0, 1.0, 0.24), 9, Color.WHITE, 2)
 
 func _draw_charge_bar() -> void:
-	# Progressive HUD disclosure: Coin Charge appears from Stage 3+ (or Daily); 1-per-run UNDO pill appears when available!
-	var show_charge: bool = _is_charge_unlocked()
-	var show_undo: bool = state == State.PLAYING and can_undo()
-	if show_charge:
-		var bar_x: float = 24.0
-		var bar_y: float = 682.0
-		var bar_w: float = 374.0 if show_undo else 492.0
-		var bar_h: float = 28.0
-		_draw_box(Rect2(bar_x, bar_y, bar_w, bar_h), Color("0F1324"), 12, theme["frame_border"].lightened(0.12), 1)
-		var ratio: float = clampf(float(fuse_charge) / float(FUSE_CHARGE_GOAL), 0.0, 1.0)
-		if ratio > 0.01:
-			var fw: float = maxf(18.0, (bar_w - 6.0) * ratio)
-			var fr := Rect2(bar_x + 3.0, bar_y + 3.0, fw, bar_h - 6.0)
-			_draw_box(fr, Color("FFB82E"), 9)
-			_draw_box(Rect2(fr.position.x + 4.0, fr.position.y + 1.5, maxf(8.0, fr.size.x - 8.0), 6.0), Color(1, 1, 1, 0.35), 3)
-		_draw_text_shadow(Vector2(bar_x + bar_w * 0.5, bar_y + bar_h * 0.5), "COIN CHARGE %d/%d (+5C)" % [fuse_charge, FUSE_CHARGE_GOAL], 12, Color.WHITE, true, 1.5)
-
-	if show_undo:
-		_draw_glossy_btn(BTN_UNDO_RECT, Color("1F4A73"), 12, 3.0, Color("7CF5FF"), 2)
-		_draw_text_shadow(BTN_UNDO_RECT.get_center() + Vector2(0, -1.5), "UNDO • AD", 12, Color("E8FBFF"), true, 1.2)
-
-	var stuck_save: bool = state == State.PLAYING and not _has_any_playable_move() and _has_any_powerup()
-
-	# 1. SMASH — Glossy 3D Amber Pill with 3D Hammer Icon & Corner Count Badge!
-	var s_active: bool = (power_mode == PowerMode.SMASH)
-	var s_base: Color = Color("D98C16") if s_active else (Color("5E4316") if smash_count > 0 else Color("232638"))
-	_draw_glossy_btn(BTN_SMASH_RECT, s_base, 14, 4.5, Color("FFD86B") if (s_active or (stuck_save and smash_count > 0)) else Color("A87A2A"), 2 if s_active else 1)
-	_draw_hammer_icon(Vector2(BTN_SMASH_RECT.position.x + 25.0, BTN_SMASH_RECT.get_center().y - 2.0), Color("FFE68A") if smash_count > 0 else Color("6B7394"), 34.0, smash_count <= 0)
-	_draw_text_shadow(Vector2(BTN_SMASH_RECT.get_center().x + 9.0, BTN_SMASH_RECT.get_center().y - 2.0), "CANCEL" if s_active else "SMASH", 13, Color.WHITE if smash_count > 0 else Color("8C96B8"), true, 1.5)
-	_draw_count_badge(Vector2(BTN_SMASH_RECT.position.x + BTN_SMASH_RECT.size.x - 14.0, BTN_SMASH_RECT.position.y + 11.0), smash_count, Color("FFD86B"))
-
-	# 2. BOMB 3x3 — Glossy 3D Coral-Orange Pill with 3D Bomb Icon & Corner Count Badge!
-	var b_active: bool = (power_mode == PowerMode.BOMB)
-	var b_base: Color = Color("D94A2B") if b_active else (Color("63271D") if bomb_count > 0 else Color("232638"))
-	_draw_glossy_btn(BTN_BOMB_RECT, b_base, 14, 4.5, Color("FF9C70") if (b_active or (stuck_save and bomb_count > 0)) else Color("B55440"), 2 if b_active else 1)
-	_draw_bomb_icon(Vector2(BTN_BOMB_RECT.position.x + 25.0, BTN_BOMB_RECT.get_center().y - 2.0), Color("FFB899") if bomb_count > 0 else Color("6B7394"), 34.0, bomb_count <= 0)
-	_draw_text_shadow(Vector2(BTN_BOMB_RECT.get_center().x + 9.0, BTN_BOMB_RECT.get_center().y - 2.0), "CANCEL" if b_active else "BOMB", 13, Color.WHITE if bomb_count > 0 else Color("8C96B8"), true, 1.5)
-	_draw_count_badge(Vector2(BTN_BOMB_RECT.position.x + BTN_BOMB_RECT.size.x - 14.0, BTN_BOMB_RECT.position.y + 11.0), bomb_count, Color("FF9C70"))
-
-	# 3. SHUFFLE — Glossy 3D Cyan Pill with 3D Arrows Icon & Corner Count Badge!
-	var r_base: Color = Color("1A5C75") if (stuck_save and shuffle_count > 0) else (Color("184863") if shuffle_count > 0 else Color("232638"))
-	_draw_glossy_btn(BTN_SHUFFLE_RECT, r_base, 14, 4.5, Color("7CF5FF") if (stuck_save and shuffle_count > 0) else Color("3B8AA8"), 2 if (stuck_save and shuffle_count > 0) else 1)
-	_draw_shuffle_icon(Vector2(BTN_SHUFFLE_RECT.position.x + 24.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), Color("9DF8FF") if shuffle_count > 0 else Color("6B7394"), 32.0, shuffle_count <= 0)
-	_draw_text_shadow(Vector2(BTN_SHUFFLE_RECT.get_center().x + 11.0, BTN_SHUFFLE_RECT.get_center().y - 2.0), "SHUFFLE", 12, Color.WHITE if shuffle_count > 0 else Color("8C96B8"), true, 1.5)
-	_draw_count_badge(Vector2(BTN_SHUFFLE_RECT.position.x + BTN_SHUFFLE_RECT.size.x - 14.0, BTN_SHUFFLE_RECT.position.y + 11.0), shuffle_count, Color("7CF5FF"))
+	Ui.controls(self)
 
 func _draw_count_badge(center: Vector2, count: int, col: Color) -> void:
 	draw_circle(center, 11.5, Color("0E1221"))
 	draw_circle(center, 9.5, col if count > 0 else Color("2ED8A3"))
 	_draw_text_centered(center, str(count) if count > 0 else "+", 11, Color("0F1624"))
 
+func _draw_hold() -> void:
+	var r := _slot_rect(3)
+	var accent := Color("9B92BF") if hold_used else Color("D5AEFF")
+	var active := hold_selecting or (dragging_slot >= 0 and not hold_used)
+	_draw_box(r, Color("362455") if active else Color("201C36"), 18, accent, 3 if active else 2)
+	var center := r.get_center()
+	_draw_text_centered(center - Vector2(0, 50), "HOLD", 15, accent)
+	if held_piece == null:
+		draw_circle(center, 24.0, Color("382D55"))
+		draw_line(center - Vector2(11, 0), center + Vector2(11, 0), accent, 3.0)
+		draw_line(center - Vector2(0, 11), center + Vector2(0, 11), accent, 3.0)
+	else:
+		var bounds: Vector2i = held_piece.bounds
+		var step := minf(23.0, 74.0 / maxi(bounds.x, bounds.y))
+		var k := motion.hold_time/0.26
+		var start := center.lerp(_slot_rect(motion.hold_slot).get_center(),k*k)-Vector2(0,47*sin(k*PI))-Vector2(bounds)*step*0.5
+		for c in held_piece.cells:
+			_draw_tile(Rect2(start + Vector2(c) * step, Vector2.ONE * (step - 2)), held_piece.color, 1, 0.62 if hold_used else 1.0)
+	var hint := "Tap to store" if held_piece == null else "Tap to swap"
+	if hold_selecting:
+		hint = "Pick a piece"
+	elif hold_used:
+		hint = "Next tray"
+	_draw_text_centered(center + Vector2(0, 50), hint, 14, accent)
+
 func _draw_tray() -> void:
+	_draw_hold()
 	for i in range(3):
 		var sr: Rect2 = _slot_rect(i)
 		var is_bounty_slot: bool = (_is_bounty_unlocked() and tray[i] != null and int(tray[i]["color"]) == bounty_color and state == State.PLAYING)
@@ -4175,6 +4929,8 @@ func _draw_tray() -> void:
 		else:
 			_draw_box(sr, theme["frame_bg"].darkened(0.12), 18, theme["frame_border"].lightened(0.08), 2)
 
+		if hold_selecting and tray[i] != null:
+			_draw_dyn_box(sr, Color(0.65, 0.42, 1.0, 0.14), 18, Color("D5AEFF"), 3)
 		if tray[i] == null or i == dragging_slot:
 			continue
 		if not snap_back.is_empty() and int(snap_back["slot"]) == i:
@@ -4184,17 +4940,27 @@ func _draw_tray() -> void:
 		var b: Vector2i = piece["bounds"]
 		var raw_w: float = b.x * CELL_SIZE + (b.x - 1) * CELL_GAP
 		var raw_h: float = b.y * CELL_SIZE + (b.y - 1) * CELL_GAP
-		var fit_s: float = minf(TRAY_PREVIEW_SCALE, 128.0 / maxf(1.0, maxf(raw_w, raw_h)))
-		var s: float = fit_s * float(piece["scale"])
+		var room_y := sr.size.y - (48.0 if is_bounty_slot else 16.0)
+		var fit_s := minf(TRAY_PREVIEW_SCALE, minf((TRAY_SLOT_W - 14) / raw_w, room_y / raw_h))
+		var reveal := clampf((0.31-motion.tray_time-i*0.045)/0.21,0,1)
+		var s: float = fit_s if reduced_motion else fit_s*float(piece["scale"])*(1-pow(1-reveal,3))
 		var cell_s: float = CELL_SIZE * s
 		var gap_s: float = CELL_GAP * s
 		var step_s: float = cell_s + gap_s
 		var total_w: float = b.x * cell_s + (b.x - 1) * gap_s
 		var total_h: float = b.y * cell_s + (b.y - 1) * gap_s
-		var origin: Vector2 = sr.get_center() - Vector2(total_w, total_h) * 0.5
+		var origin: Vector2 = sr.get_center() - Vector2(total_w, total_h) * 0.5 + Vector2(0, 10 if is_bounty_slot else 0)
 		var alpha: float = 1.0 if piece["can_fit"] else 0.35
+		if cell_s < 1.0:
+			continue
+		if motion.shuffle_time > 0:
+			var k := motion.shuffle_time/0.34
+			draw_set_transform(_cur_draw_origin+sr.get_center()*layout_scale,(-1 if i%2 else 1)*TAU*k*k,Vector2.ONE*layout_scale)
+			origin -= sr.get_center()
 		for c in piece["cells"]:
 			_draw_tile(Rect2(origin.x + c.x * step_s, origin.y + c.y * step_s, cell_s, cell_s), piece["color"], 1, alpha, 0.0, 1.0)
+		if motion.shuffle_time > 0:
+			draw_set_transform(_cur_draw_origin,0,Vector2.ONE*layout_scale)
 
 		if is_bounty_slot:
 			_draw_text_centered(Vector2(sr.get_center().x, sr.position.y + 16.0), "x2 BOUNTY", 12, _theme_color(bounty_color).lightened(0.35))
@@ -4217,7 +4983,7 @@ func _draw_dragged_piece() -> void:
 			for c in piece["cells"]:
 				_draw_tile(Rect2(origin.x + c.x * st, origin.y + c.y * st, cs, cs), piece["color"], 1, 0.92, 0.0, 1.0)
 
-	if dragging_slot == -1 or tray[dragging_slot] == null:
+	if drag_valid or dragging_slot == -1 or tray[dragging_slot] == null:
 		return
 	var piece: Dictionary = tray[dragging_slot]
 	var b: Vector2i = piece["bounds"]
@@ -4278,7 +5044,7 @@ func _draw_effects() -> void:
 		draw_arc(sw["pos"], sw["r"], 0.0, TAU, 36, col, maxf(1.5, 6.0 * k))
 
 	# Studio Nano Banana Bomb Fireball & Color Nova Supernova sprite bursts (rendered via additive GPU shader layer during gameplay!)
-	if not _shaders_active_for_board() or _vfx_shader_mat == null:
+	if not _shaders_active_for_board() or _vfx_shader_mat == null or motion.quality == 0:
 		for vb in vfx_bursts:
 			if vb["t"] < 0.0:
 				continue
@@ -4292,8 +5058,10 @@ func _draw_effects() -> void:
 
 	for ft in fly_tiles:
 		var k: float = ft["t"] / ft["dur"]
-		var ease_k: float = k * k * (3.0 - 2.0 * k)
+		var ease_k: float = k * k
 		var pos: Vector2 = ft["from"].lerp(ft["to"], ease_k)
+		if motion.quality > 0:
+			draw_line(ft["from"].lerp(ft["to"],maxf(0,ease_k-0.28)),pos,Color(0.72,1,1,0.46),6,true)
 		var sz: float = CELL_SIZE * lerpf(1.0, 0.35, ease_k)
 		_draw_tile(Rect2(pos - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), ft["color"], ft["tier"], 1.0 - k * 0.4, 0.35, 1.0)
 
@@ -4303,7 +5071,14 @@ func _draw_effects() -> void:
 		col.a = a
 		var kind: String = str(p.get("kind", "dot"))
 		var sz: float = float(p["size"]) * (0.45 + 0.55 * a)
-		if kind == "sparkle":
+		if theme.id == "sakura" and kind != "ice_shard":
+			draw_circle(p.pos,sz*0.85,Color(1,0.67,0.87,a))
+			draw_circle(p.pos+Vector2(sz*0.8,-sz*0.8),sz*0.64,Color(1,0.83,0.93,a))
+		elif theme.id == "cyber":
+			draw_line(p.pos,p.pos+Vector2(sz,-sz*1.4),col,2)
+		elif theme.id == "sunset":
+			draw_rect(Rect2(p.pos,Vector2.ONE*sz*1.6),col)
+		elif kind == "sparkle":
 			_draw_star(p["pos"], sz * 1.25, sz * 0.34, 4, float(p.get("rot", 0.0)), col)
 		elif kind == "ice_shard" or kind == "shard":
 			var rot: float = float(p.get("rot", 0.0))
@@ -4332,18 +5107,21 @@ func _on_draw_bg_shader() -> void:
 	_bg_shader_layer.draw_texture_rect(_white_px_tex, Rect2(Vector2.ZERO, viewport_sz), false, Color.WHITE)
 
 func _on_draw_ice_shader() -> void:
+	var visible_grid := _visible_grid()
+	if motion.quality == 0:
+		return
 	if _ice_shader_layer == null or not _shaders_active_for_board():
 		return
 	var tex: Texture2D = gem_art.ice_overlay_texture if (gem_art != null and gem_art.ice_overlay_texture != null) else _white_px_tex
 	if tex == null:
 		return
 	var origin: Vector2 = layout_offset + current_shake
-	_ice_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+	_ice_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE * layout_scale)
 	for y in range(GRID_SIZE):
 		for x in range(GRID_SIZE):
-			if grid[y][x] == null:
+			if visible_grid[y][x] == null:
 				continue
-			var cell: Dictionary = grid[y][x]
+			var cell: Dictionary = visible_grid[y][x]
 			if bool(cell.get("stone", false)) or not bool(cell.get("ice", false)):
 				continue
 			var base_rect: Rect2 = _cell_rect(x, y)
@@ -4364,18 +5142,19 @@ func _on_draw_ice_shader() -> void:
 	_ice_shader_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _on_draw_vfx_shader() -> void:
+	var visible_grid := _visible_grid()
 	if _vfx_shader_layer == null or not _shaders_active_for_board():
 		return
 	var origin: Vector2 = layout_offset + current_shake
-	_vfx_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+	_vfx_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE * layout_scale)
 
 	# 1. Subtle GPU Additive T3 Prism Star inner aura & Urgent Hazard heat glow!
 	if _soft_glow_tex != null:
 		for y in range(GRID_SIZE):
 			for x in range(GRID_SIZE):
-				if grid[y][x] == null:
+				if visible_grid[y][x] == null:
 					continue
-				var cell: Dictionary = grid[y][x]
+				var cell: Dictionary = visible_grid[y][x]
 				if bool(cell.get("stone", false)):
 					continue
 				var tier_v: int = int(cell.get("tier", 1))
@@ -4410,9 +5189,10 @@ func _on_draw_vfx_shader() -> void:
 		var sc: float = lerpf(float(vb["s0"]), float(vb["s1"]), ease_out)
 		var a_v: float = clampf(k / 0.12, 0.0, 1.0) * (1.0 - pow(k, 2.2))
 		var tint_v: Color = vb["tint"]
-		tint_v.a = tint_v.a * a_v
+		# Avoid white clipping from simultaneous additive fireballs.
+		tint_v.a *= a_v*clampf(2.0/sqrt(maxi(1,vfx_bursts.size())),0.36,0.88)
 		var draw_sz: float = float(vb["size"]) * sc
-		_vfx_shader_layer.draw_set_transform(origin + vb["pos"], float(vb["rot"]), Vector2.ONE)
+		_vfx_shader_layer.draw_set_transform(origin + vb["pos"] * layout_scale, float(vb["rot"]), Vector2.ONE * layout_scale)
 		_vfx_shader_layer.draw_texture_rect(tex_v, Rect2(-Vector2(draw_sz, draw_sz) * 0.5, Vector2(draw_sz, draw_sz)), false, tint_v)
 
 	_vfx_shader_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -4421,7 +5201,7 @@ func _on_draw_shockwave_shader() -> void:
 	if _shockwave_shader_layer == null or _white_px_tex == null or not _shaders_active_for_board() or refract_waves.is_empty():
 		return
 	var origin: Vector2 = layout_offset + current_shake
-	_shockwave_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE)
+	_shockwave_shader_layer.draw_set_transform(origin, 0.0, Vector2.ONE * layout_scale)
 	for rw in refract_waves:
 		var k: float = clampf(rw["t"] / rw["dur"], 0.0, 1.0)
 		var ease_k: float = 1.0 - pow(1.0 - k, 2.4)
@@ -4435,7 +5215,7 @@ func _on_draw_top_fx() -> void:
 	if _top_fx_layer == null or not _shaders_active_for_board():
 		return
 	# 1. Crisp floating combat callouts above shockwaves & fireballs!
-	_top_fx_layer.draw_set_transform(layout_offset + current_shake, 0.0, Vector2.ONE)
+	_top_fx_layer.draw_set_transform(layout_offset + current_shake, 0.0, Vector2.ONE * layout_scale)
 	for txt in float_texts:
 		var k: float = txt["t"] / txt["dur"]
 		var a: float = 1.0 - pow(k, 2.2)
@@ -4449,13 +5229,15 @@ func _on_draw_top_fx() -> void:
 		_top_fx_layer.draw_string(f, Vector2(p_txt.x - s.x * 0.5, p_txt.y + s.y * 0.28), txt["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, sz_f, col)
 
 	# 2. Dragged piece cleanly above Ice tiles & VFX!
-	_top_fx_layer.draw_set_transform(layout_offset, 0.0, Vector2.ONE)
-	if dragging_slot != -1 and tray[dragging_slot] != null:
+	_top_fx_layer.draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
+	if not drag_valid and dragging_slot != -1 and tray[dragging_slot] != null:
 		var piece: Dictionary = tray[dragging_slot]
 		var bounds: Vector2i = piece["bounds"]
 		var total_w: float = float(bounds.x) * CELL_SIZE + float(maxi(0, bounds.x - 1)) * CELL_GAP
 		var total_h: float = float(bounds.y) * CELL_SIZE + float(maxi(0, bounds.y - 1)) * CELL_GAP
-		var origin_p: Vector2 = drag_pos - Vector2(total_w, total_h) * 0.5
+		if not reduced_motion:
+			_top_fx_layer.draw_set_transform(layout_offset+drag_pos*layout_scale,motion.tilt,Vector2.ONE*layout_scale*(0.90+0.1*motion.lift))
+		var origin_p: Vector2 = (drag_pos if reduced_motion else Vector2.ZERO) - Vector2(total_w, total_h) * 0.5
 		for c in piece["cells"]:
 			var sh_r := Rect2(origin_p.x + c.x * STEP + 5.0, origin_p.y + c.y * STEP + 11.0, CELL_SIZE, CELL_SIZE)
 			_top_fx_layer.draw_style_box(_get_static_box(Color(0.0, 0.0, 0.0, 0.34), 12), sh_r)
@@ -4471,6 +5253,7 @@ func _on_draw_top_fx() -> void:
 			else:
 				_top_fx_layer.draw_style_box(_get_static_box(_theme_color(c_idx), 10), rr)
 
+	_top_fx_layer.draw_set_transform(layout_offset,0,Vector2.ONE*layout_scale)
 	# 3. Stage intro & contextual tip banners cleanly on top!
 	if stage_intro_timer > 0.01:
 		var a_i: float = clampf(stage_intro_timer / 0.45, 0.0, 1.0) if stage_intro_timer < 0.45 else 1.0
@@ -4486,19 +5269,10 @@ func _on_draw_top_fx() -> void:
 		var hint: String = _stage_goal_hint()
 		var s3: Vector2 = font_med.get_string_size(hint, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
 		_top_fx_layer.draw_string(font_med, Vector2(VIEW_W * 0.5 - s3.x * 0.5, card.position.y + 102.0 + s3.y * 0.28), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.75, 0.82, 0.96, a_i))
-	elif tip_timer > 0.01:
-		var a_t: float = clampf(tip_timer / 0.55, 0.0, 1.0) if tip_timer < 0.55 else 1.0
-		var slide: float = (1.0 - minf(1.0, (4.6 - tip_timer) * 4.5)) * -14.0
-		var tw: float = minf(488.0, font_bold.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 12).x + 36.0)
-		var r_tip := Rect2(VIEW_W * 0.5 - tw * 0.5, 194.0 + slide, tw, 36.0)
-		_top_fx_layer.draw_style_box(_set_dyn_box(Color(0.07, 0.10, 0.20, 0.94 * a_t), 18, Color(1.0, 0.85, 0.42, a_t), 2), r_tip)
-		var st: Vector2 = font_bold.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 12)
-		_top_fx_layer.draw_string(font_bold, Vector2(r_tip.get_center().x - st.x * 0.5, r_tip.get_center().y + st.y * 0.28), tip_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(1.0, 0.95, 0.78, a_t))
-
 	_top_fx_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 func _draw_drag_guide() -> void:
-	if state != State.PLAYING or not first_move_guide or dragging_slot != -1 or tray[guide_slot] == null:
+	if hold_selecting or state != State.PLAYING or not first_move_guide or dragging_slot != -1 or tray[guide_slot] == null:
 		return
 	var piece: Dictionary = tray[guide_slot]
 	var slot_c: Vector2 = _slot_rect(guide_slot).get_center()
@@ -4528,7 +5302,7 @@ func _draw_drag_guide() -> void:
 	draw_circle(pointer_pos, 13.0, Color(1, 1, 1, 0.92 * alpha_pt))
 	draw_circle(pointer_pos, 6.0, Color(p_col.r, p_col.g, p_col.b, alpha_pt))
 
-	var hint_pos := Vector2(slot_c.x, TRAY_Y - 18.0)
+	var hint_pos := Vector2(118, 704)
 	_draw_box(Rect2(hint_pos.x - 68.0, hint_pos.y - 13.0, 136.0, 26.0), Color(0.08, 0.10, 0.18, 0.92), 12, p_col, 1)
 	_draw_text_centered(hint_pos, "DRAG UP TO FUSE", 12, Color.WHITE)
 
@@ -4548,271 +5322,28 @@ func _draw_stage_intro_banner() -> void:
 	var card := Rect2(74, 366, 392, 134)
 	_draw_dyn_box(card, Color(0.08, 0.10, 0.18, 0.94 * a), 24, Color(g_col.r, g_col.g, g_col.b, a), 3)
 	var header: String = ("DAILY: %s • %s" % [daily_goal_title, GameData.get_today_pretty()]) if is_daily_mode else ("CHALLENGE STAGE %d • 2x COINS!" % stage if is_challenge_stage else ("STAGE %d • STAR CHEST!" % stage if stage % 3 == 0 else "STAGE %d GOAL" % stage))
+	if replaying:
+		header = "REPLAY   •   STAGE %d"%stage
+	elif stage%10==0 and not is_daily_mode:
+		header = "BOSS   •   STAGE %d   •   DOUBLE COINS"%stage
 	_draw_text_centered(Vector2(VIEW_W * 0.5, card.position.y + 28.0), header, 14, Color(g_col.r, g_col.g, g_col.b, a))
 	_draw_text_centered(Vector2(VIEW_W * 0.5, card.position.y + 66.0), _stage_goal_banner_verb(), 26, Color(1, 1, 1, a))
 	_draw_text_centered(Vector2(VIEW_W * 0.5, card.position.y + 102.0), _stage_goal_hint(), 12, Color(0.75, 0.82, 0.96, a), false)
 
-func _draw_contextual_tip_banner() -> void:
-	var a: float = clampf(tip_timer / 0.55, 0.0, 1.0) if tip_timer < 0.55 else 1.0
-	var slide: float = (1.0 - minf(1.0, (4.6 - tip_timer) * 4.5)) * -14.0
-	var tw: float = minf(488.0, font_bold.get_string_size(tip_text, HORIZONTAL_ALIGNMENT_CENTER, -1, 12).x + 36.0)
-	var r := Rect2(VIEW_W * 0.5 - tw * 0.5, 194.0 + slide, tw, 36.0)
-	_draw_dyn_box(r, Color(0.07, 0.10, 0.20, 0.94 * a), 18, Color(1.0, 0.85, 0.42, a), 2)
-	_draw_text_centered(r.get_center(), tip_text, 12, Color(1.0, 0.95, 0.78, a))
-
 func _draw_modal_scrim() -> void:
-	draw_rect(Rect2(-layout_offset, viewport_sz), Color(0.04, 0.05, 0.10, 0.78), true)
+	draw_rect(Rect2(-layout_offset / layout_scale, viewport_sz / layout_scale), Color(0.04, 0.05, 0.10, 0.78), true)
 
 func _draw_title_overlay() -> void:
-	_draw_modal_scrim()
-	_draw_box(Rect2(44, 182, 452, 558), Color(0.11, 0.13, 0.22, 0.97), 28, Color("3A4570"), 2)
-
-	# Mobile-friendly >= 48px top-left HOW TO PLAY & top-right EXIT pills
-	_draw_box(BTN_TITLE_HELP_RECT, Color("1F2C4C"), 14, Color("5C7AC4"), 1)
-	_draw_text_centered(BTN_TITLE_HELP_RECT.get_center(), "? HOW TO PLAY", 13, Color("D2E4FF"))
-
-	_draw_box(BTN_TITLE_EXIT_RECT, Color("2B243A"), 14, Color("7B526A"), 1)
-	_draw_text_centered(BTN_TITLE_EXIT_RECT.get_center(), "EXIT", 14, Color("FFD4DF"))
-
-	# 3D Nano Banana FUSEBLOCK wordmark with subtle idle levitation
-	var bob_y: float = sin(time_elapsed * 2.1) * 2.2
-	var wm_rect := Rect2(VIEW_W * 0.5 - 180.0, 248.0 + bob_y, 360.0, 90.0)
-	if not _draw_ui_icon_rect("logo_wordmark", wm_rect):
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 294), "FUSEBLOCK", 44, Color.WHITE)
-
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 354), "Clear lines  •  Fuse colors  •  Crack Ice  •  Novas", 13, Color("A8B6DE"), false)
-
-	# Sleek 3-item Stats Bar with bespoke 3D icons (Crown, Flame, Freeze Shield)
-	var stat_bar := Rect2(66, 376, 408, 44)
-	_draw_box(stat_bar, Color("161B30"), 14, Color("323D66"), 1)
-	_draw_ui_icon("crown", Vector2(92, 398), 26.0)
-	_draw_text_left(Vector2(110, 404), "%d (S%d)" % [best_score, best_stage], 13, Color("FFE48A"))
-	_draw_ui_icon("flame", Vector2(262, 398), 26.0)
-	_draw_text_left(Vector2(278, 404), "%d DAY%s" % [daily_streak, "" if daily_streak == 1 else "S"], 13, Color("FFB870"))
-	_draw_ui_icon("freeze", Vector2(394, 398), 26.0)
-	_draw_text_left(Vector2(412, 404), "%d/%d" % [streak_freezes, MAX_STREAK_FREEZES], 13, Color("8CEBFF"))
-
-	_draw_glossy_btn(BTN_PLAY_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
-	var play_lbl: String = ("CONTINUE  (STAGE %d)" % saved_run_stage) if has_saved_run else "PLAY"
-	_draw_text_shadow(BTN_PLAY_RECT.get_center() + Vector2(0, -2.0), play_lbl, 21 if has_saved_run else 26, Color.WHITE, true, 2.0)
-
-	# Daily Challenge button with 3D Daily Medal icon + Resume support!
-	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
-	_draw_glossy_btn(BTN_DAILY_RECT, Color("1A5E7A") if not daily_done else Color("1F5C43"), 16, 4.5, Color("70E8FF") if not daily_done else Color("7CFFCD"), 2)
-	_draw_ui_icon("daily", Vector2(BTN_DAILY_RECT.position.x + 28.0, BTN_DAILY_RECT.get_center().y - 2.0), 34.0)
-	var d_lbl: String = ("CONTINUE DAILY • %s" % GameData.get_today_pretty()) if has_saved_daily else (("DAILY • %s (+45C)" % GameData.get_today_pretty()) if not daily_done else ("DAILY DONE (%s) • REPLAY" % GameData.get_today_pretty()))
-	_draw_text_shadow(BTN_DAILY_RECT.get_center() + Vector2(14.0, -2.0), d_lbl, 14, Color.WHITE, true, 1.5)
-
-	if has_saved_run:
-		_draw_glossy_btn(BTN_NEW_FROM_TITLE_RECT, Color("2E3960"), 14, 4.0, Color("5C6EA8"), 1)
-		_draw_text_shadow(BTN_NEW_FROM_TITLE_RECT.get_center() + Vector2(0, -2.0), "NEW RUN", 15, Color.WHITE, true, 1.5)
-		_draw_glossy_btn(BTN_SHOP_FROM_TITLE_RECT, Color("7A4A12"), 14, 4.0, Color("FFD86B"), 1)
-		_draw_text_shadow(BTN_SHOP_FROM_TITLE_RECT.get_center() + Vector2(0, -2.0), "SHOP & THEMES", 14, Color("FFF2B8"), true, 1.5)
-	else:
-		_draw_glossy_btn(BTN_SHOP_WIDE_TITLE_RECT, Color("7A4A12"), 14, 4.0, Color("FFD86B"), 1)
-		_draw_text_shadow(BTN_SHOP_WIDE_TITLE_RECT.get_center() + Vector2(0, -2.0), "SHOP & THEMES", 16, Color("FFF2B8"), true, 1.5)
-
-	# 7-Day Login Streak mini bar (readable 13pt!)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 654), "7-DAY LOGIN STREAK  (DAY %d / 7)" % maxi(1, login_streak), 13, Color("9DAAD4"), false)
-	for di in range(7):
-		var dx: float = 102.0 + di * 56.0
-		var claimed: bool = (di + 1) <= login_streak
-		_draw_box(Rect2(dx - 21, 672, 42, 38), Color("283B33") if claimed else Color("1B2036"), 10, Color("2ED8A3") if claimed else Color("333D60"), 2 if claimed else 1)
-		_draw_text_centered(Vector2(dx, 691), "D%d" % (di + 1), 13, Color("7CFFCD") if claimed else Color("8290B5"))
-
-func _draw_daily_login_overlay() -> void:
-	_draw_modal_scrim()
-	_draw_box(Rect2(54, 244, 432, 424), Color(0.11, 0.13, 0.22, 0.98), 28, Color("FFD86B"), 3)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 294), "DAILY LOGIN BONUS!", 28, Color("FFE68A"))
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 328), "DAY %d OF 7  •  Come back daily for bigger rewards" % login_streak, 12, Color("A8B7E0"), false)
-
-	for di in range(7):
-		var dx: float = 96.0 + di * 58.0
-		var is_today: bool = (di + 1) == login_streak
-		var done: bool = (di + 1) < login_streak
-		var bg: Color = Color("4A3916") if is_today else (Color("1F362C") if done else Color("181D30"))
-		var bd: Color = Color("FFD86B") if is_today else (Color("2ED8A3") if done else Color("303958"))
-		_draw_box(Rect2(dx - 23, 360, 46, 56), bg, 12, bd, 2 if is_today else 1)
-		_draw_text_centered(Vector2(dx, 378), "D%d" % (di + 1), 11, Color("FFE68A") if is_today else Color("8C99C2"))
-		_draw_text_centered(Vector2(dx, 400), "OK" if done else ("!" if is_today else "•"), 14 if done else 16, Color("7CFFCD") if done else Color.WHITE)
-
-	var r_lbl: String = str(pending_login_reward.get("label", "+40 COINS"))
-	_draw_box(Rect2(106, 444, 328, 114), Color("191F36"), 20, Color("FFD86B"), 2)
-	_draw_coin_icon(Vector2(VIEW_W * 0.5, 482), 18.0)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 526), r_lbl, 24, Color("FFE68A"))
-
-	_draw_glossy_btn(BTN_CLAIM_LOGIN_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
-	_draw_text_shadow(BTN_CLAIM_LOGIN_RECT.get_center() + Vector2(0, -2.0), "CLAIM REWARD", 20, Color.WHITE, true, 2.0)
+	Ui.home(self)
 
 func _draw_stage_clear_overlay() -> void:
-	_draw_modal_scrim()
-	var bd_col: Color = Color("FFD86B") if last_stage_chest else Color("2ED8A3")
-	var clear_h: float = 504.0 if (is_daily_mode or last_stage_chest) else 464.0
-	_draw_box(Rect2(56, 218, 428, clear_h), Color(0.10, 0.14, 0.23, 0.98), 28, bd_col, 3)
-
-	if last_stage_chest:
-		if not _draw_ui_icon("chest", Vector2(VIEW_W * 0.5, 270), 68.0):
-			draw_circle(Vector2(VIEW_W * 0.5, 272), 28.0, bd_col)
-			_draw_star(Vector2(VIEW_W * 0.5, 272), 16.0, 7.0, 5, -PI * 0.5, Color("1A1405"))
-	else:
-		if not _draw_ui_icon("daily" if is_daily_mode else "crown", Vector2(VIEW_W * 0.5, 270), 60.0):
-			draw_circle(Vector2(VIEW_W * 0.5, 272), 28.0, bd_col)
-			draw_line(Vector2(VIEW_W * 0.5 - 11, 272), Vector2(VIEW_W * 0.5 - 3, 281), Color("0D241C"), 5.0)
-			draw_line(Vector2(VIEW_W * 0.5 - 3, 281), Vector2(VIEW_W * 0.5 + 13, 263), Color("0D241C"), 5.0)
-
-	var win_title: String = "DAILY COMPLETE!" if is_daily_mode else ("STAR CHEST UNLOCKED!" if last_stage_chest else "STAGE %d COMPLETE!" % stage_clear_num)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 330), win_title, 27, Color("FFE68A") if last_stage_chest else Color("7CFFCD"))
-	var stone_txt: String = ("  •  %d STONE CRACKED" % last_stage_stones) if last_stage_stones > 0 else ""
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 368), "+%d SCORE  •  %s%s" % [last_stage_bonus, last_stage_reward_text, stone_txt], 13, Color("D6E2FF"), false)
-
-	var total_c: int = last_stage_coins * (2 if last_stage_coins_doubled and last_stage_coins > 0 else 1)
-	if total_c > 0:
-		_draw_coin_icon(Vector2(VIEW_W * 0.5 - 52, 404), 11.0)
-		_draw_text_centered(Vector2(VIEW_W * 0.5 + 14, 404), "+%d COINS" % total_c, 20, Color("FFD86B"))
-	else:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 404), "DAILY REWARD ALREADY CLAIMED", 14, Color("A5B8E6"))
-
-	var np := Rect2(86, 434, 368, 76)
-	_draw_box(np, Color("171D30"), 16, Color("FFD86B") if is_daily_mode else _stage_goal_color(), 2)
-	if is_daily_mode:
-		_draw_ui_icon("flame", Vector2(np.position.x + 26.0, 458.0), 26.0)
-		_draw_ui_icon("freeze", Vector2(np.end.x - 26.0, 458.0), 26.0)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 458), "STREAK: %d DAY%s  •  FREEZES: %d/%d" % [daily_streak, "" if daily_streak == 1 else "S", streak_freezes, MAX_STREAK_FREEZES], 13, Color("FFE68A"))
-		var freeze_sub: String = "Streak Freeze saved your run!" if last_daily_freeze_used > 0 else ("New Streak Freeze earned!" if last_daily_freeze_earned else ("%d more daily win%s for next Freeze" % [maxi(1, 5 - days_toward_freeze), "" if (5 - days_toward_freeze) == 1 else "s"] if streak_freezes < MAX_STREAK_FREEZES else "Max Freezes ready — come back tomorrow!"))
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 486), freeze_sub, 13, Color("A8D8FF") if (last_daily_freeze_used > 0 or last_daily_freeze_earned) else Color("C2CEEE"), false)
-	else:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 456), "NEXT: STAGE %d%s" % [stage, "  (2x CHALLENGE!)" if is_challenge_stage else ("  (STAR CHEST!)" if stage % 3 == 0 else "")], 13, Color("99B2FF"), false)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 484), _stage_goal_banner_verb(), 19, Color.WHITE)
-
-	if not last_stage_coins_doubled and last_stage_coins > 0:
-		_draw_glossy_btn(BTN_DOUBLE_COINS_RECT, Color("B57214"), 18, 4.5, Color("FFD86B"), 2)
-		_draw_text_shadow(BTN_DOUBLE_COINS_RECT.get_center() + Vector2(0, -2.0), "DOUBLE COINS (+%d)  •  WATCH AD" % last_stage_coins, 14, Color.WHITE, true, 1.5)
-	elif last_daily_replay:
-		_draw_box(BTN_DOUBLE_COINS_RECT, Color("1B2A26"), 18, Color("2ED8A3"), 1)
-		_draw_text_centered(BTN_DOUBLE_COINS_RECT.get_center(), "COME BACK TOMORROW FOR NEW REWARDS!", 13, Color("7CFFCD"))
-	else:
-		_draw_box(BTN_DOUBLE_COINS_RECT, Color("1B2A26"), 18, Color("2ED8A3"), 1)
-		_draw_text_centered(BTN_DOUBLE_COINS_RECT.get_center(), "2x COINS CLAIMED!", 15, Color("7CFFCD"))
-
-	_draw_glossy_btn(BTN_NEXT_STAGE_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
-	_draw_text_shadow(BTN_NEXT_STAGE_RECT.get_center() + Vector2(0, -2.0), "BACK TO MENU" if is_daily_mode else ("PLAY STAGE %d" % stage), 20, Color.WHITE, true, 2.0)
-
-	if is_daily_mode or last_stage_chest:
-		_draw_glossy_btn(BTN_SHARE_CLEAR_RECT, Color("2C3963"), 14, 3.5, Color("7CF5FF"), 1)
-		_draw_text_shadow(BTN_SHARE_CLEAR_RECT.get_center() + Vector2(0, -1.5), "SHARE RESULT", 15, Color("A8F7FF"), true, 1.0)
-
-	if shop_toast_timer > 0.01:
-		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 28.0
-		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 736, tw, 32), Color("163B31"), 16, Color("2ED8A3"), 2)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 752), shop_toast, 13, Color("7CFFCD"))
+	Ui.results(self, true)
 
 func _draw_game_over_overlay() -> void:
-	_draw_modal_scrim()
-	var go_h: float = 576.0 if can_undo() else 522.0
-	_draw_box(Rect2(56, 184, 428, go_h), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
-
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 228), "GAME OVER", 36, Color("FF788B"))
-	if new_best_flag:
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 260), "NEW BEST SCORE!", 15, Color("FFD86B"))
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 308), str(score), 52, Color.WHITE)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 348), "STAGE %d  •  BEST: %d  (STG %d)" % [stage, best_score, best_stage], 14, Color("A4B0D6"), false)
-
-	var stat_y: float = 388.0
-	var stats: Array = [
-		{ "x": 124.0, "lbl": "BEST COMBO", "val": "x%d" % maxi(1, best_combo), "col": Color("7CF5FF") },
-		{ "x": 270.0, "lbl": "FUSES", "val": str(total_fuses), "col": Color("FFB02E") },
-		{ "x": 416.0, "lbl": "DEFUSED", "val": str(total_defused), "col": Color("7CFFCD") },
-	]
-	for st in stats:
-		_draw_text_centered(Vector2(st["x"], stat_y), st["lbl"], 12, Color("99A6CC"), false)
-		_draw_text_centered(Vector2(st["x"], stat_y + 28), st["val"], 24, st["col"])
-
-	# Concrete unfinished-goal retention nudge with matching 3D icon
-	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
-	var nudge_txt: String = GameData.build_unfinished_goal_prompt(
-		score, best_score, new_best_flag, is_daily_mode, daily_done,
-		daily_streak, streak_freezes, days_toward_freeze, stage_goal_prog, stage_goal_target
-	)
-	var nudge_rect := Rect2(74, 448, 392, 42)
-	_draw_box(nudge_rect, Color("19233D"), 14, Color("5B79C9"), 1)
-	var nudge_icon: String = "freeze" if nudge_txt.contains("Freeze") or nudge_txt.contains("shielded") else ("flame" if nudge_txt.contains("Daily") else "crown")
-	_draw_ui_icon(nudge_icon, Vector2(nudge_rect.position.x + 22.0, nudge_rect.get_center().y), 24.0)
-	_draw_text_centered(nudge_rect.get_center() + Vector2(12.0, 0.0), nudge_txt, 13, Color("FFE68A"))
-
-	if not revived_this_run:
-		_draw_glossy_btn(BTN_REVIVE_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
-		_draw_ui_icon("revive", Vector2(BTN_REVIVE_RECT.position.x + 28.0, BTN_REVIVE_RECT.get_center().y - 1.0), 34.0)
-		_draw_text_shadow(BTN_REVIVE_RECT.get_center() + Vector2(14.0, -2.0), "REVIVE (CLEAR CENTER) • AD", 14, Color.WHITE, true, 1.5)
-	else:
-		_draw_box(BTN_REVIVE_RECT, Color("1C2135"), 18, Color("2E3654"), 1)
-		_draw_text_centered(BTN_REVIVE_RECT.get_center(), "REVIVE USED THIS RUN", 14, Color("7B87AB"))
-
-	_draw_glossy_btn(BTN_RETRY_RECT, Color("2385E6"), 18, 5.0, Color("A8D6FF"), 2)
-	_draw_text_shadow(BTN_RETRY_RECT.get_center() + Vector2(0, -2.0), "PLAY AGAIN", 20, Color.WHITE, true, 2.0)
-
-	_draw_glossy_btn(BTN_GAMEOVER_MENU_RECT, Color("283150"), 14, 3.5, Color("5C6EA8"), 1)
-	_draw_text_shadow(BTN_GAMEOVER_MENU_RECT.get_center() + Vector2(0, -1.5), "MAIN MENU", 14, Color("D8E2FF"), true, 1.2)
-
-	_draw_glossy_btn(BTN_SHARE_GAMEOVER_RECT, Color("2C3963"), 14, 3.5, Color("7CF5FF"), 1)
-	_draw_text_shadow(BTN_SHARE_GAMEOVER_RECT.get_center() + Vector2(0, -1.5), "SHARE SCORE", 14, Color("A8F7FF"), true, 1.2)
-
-	if can_undo():
-		_draw_glossy_btn(BTN_GAMEOVER_UNDO_RECT, Color("1F4A73"), 14, 3.5, Color("7CF5FF"), 2)
-		_draw_text_shadow(BTN_GAMEOVER_UNDO_RECT.get_center() + Vector2(0, -1.5), "UNDO LAST MOVE (1x) • AD", 14, Color("E8FBFF"), true, 1.2)
-
-	if shop_toast_timer > 0.01:
-		var tw: float = font_bold.get_string_size(shop_toast, HORIZONTAL_ALIGNMENT_CENTER, -1, 13).x + 28.0
-		_draw_box(Rect2(VIEW_W * 0.5 - tw * 0.5, 768, tw, 34), Color("163B31"), 16, Color("2ED8A3"), 2)
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 785), shop_toast, 13, Color("7CFFCD"))
+	Ui.results(self, false)
 
 func _draw_pause_overlay() -> void:
-	_draw_modal_scrim()
-	_draw_box(Rect2(56, 156, 428, 536), Color(0.11, 0.13, 0.22, 0.98), 28, Color("3A4570"), 2)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 194), "PAUSED", 30, Color.WHITE)
-
-	_draw_box(BTN_SFX_TOGGLE_RECT, Color("24383B") if not sfx.muted else Color("3B2330"), 14, Color("2ED8A3") if not sfx.muted else Color("FF788B"), 1)
-	_draw_text_centered(BTN_SFX_TOGGLE_RECT.get_center(), "SFX: ON" if not sfx.muted else "SFX: OFF", 13, Color.WHITE)
-
-	_draw_box(BTN_MUSIC_TOGGLE_RECT, Color("24383B") if sfx.music_enabled else Color("3B2330"), 14, Color("2ED8A3") if sfx.music_enabled else Color("FF788B"), 1)
-	_draw_text_centered(BTN_MUSIC_TOGGLE_RECT.get_center(), "MUSIC: ON" if sfx.music_enabled else "MUSIC: OFF", 13, Color.WHITE)
-
-	_draw_box(BTN_HAP_TOGGLE_RECT, Color("24383B") if sfx.haptics_enabled else Color("3B2330"), 14, Color("2ED8A3") if sfx.haptics_enabled else Color("FF788B"), 1)
-	_draw_text_centered(BTN_HAP_TOGGLE_RECT.get_center(), "VIBR: ON" if sfx.haptics_enabled else "VIBR: OFF", 13, Color.WHITE)
-
-	# Zero-restart Colorblind Symbols toggle with live 5-gem mini symbol preview
-	_draw_box(BTN_CB_TOGGLE_RECT, Color("1E3545") if colorblind_mode else Color("232A45"), 14, Color("70E8FF") if colorblind_mode else Color("4A5785"), 2 if colorblind_mode else 1)
-	var cb_lbl: String = "COLORBLIND: ON" if colorblind_mode else "COLORBLIND: OFF"
-	_draw_text_left(Vector2(BTN_CB_TOGGLE_RECT.position.x + 14.0, BTN_CB_TOGGLE_RECT.get_center().y + 5.0), cb_lbl, 14, Color("A8F7FF") if colorblind_mode else Color("D2DCFF"))
-	for ci in range(5):
-		var sc := Vector2(BTN_CB_TOGGLE_RECT.end.x - 102.0 + float(ci) * 21.0, BTN_CB_TOGGLE_RECT.get_center().y)
-		draw_circle(sc, 8.5, _theme_color(ci))
-		if colorblind_mode:
-			_draw_cb_symbol(sc, 4.8, ci, Color.WHITE)
-
-	_draw_box(BTN_PAUSE_SHOP_RECT, Color("2F2544"), 15, Color("FFB02E"), 2)
-	_draw_text_centered(BTN_PAUSE_SHOP_RECT.get_center(), "SHOP & THEMES", 15, Color("FFE68A"))
-
-	_draw_box(BTN_PAUSE_HOWTO_RECT, Color("1E2D4F"), 15, Color("70B8FF"), 1)
-	_draw_text_centered(BTN_PAUSE_HOWTO_RECT.get_center(), "HOW TO PLAY", 14, Color("D2E8FF"))
-
-	_draw_glossy_btn(BTN_RESUME_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
-	_draw_text_shadow(BTN_RESUME_RECT.get_center() + Vector2(0, -1.5), "RESUME", 20, Color.WHITE, true, 1.5)
-
-	_draw_box(BTN_PAUSE_RESTART_RECT, Color("2A3150"), 14, Color("4A5785"), 1)
-	_draw_text_centered(BTN_PAUSE_RESTART_RECT.get_center(), "RESTART", 15, Color("D2DCFF"))
-
-	_draw_box(BTN_PAUSE_MENU_RECT, Color("233052"), 14, Color("5D78BF"), 1)
-	_draw_text_centered(BTN_PAUSE_MENU_RECT.get_center(), "MAIN MENU", 15, Color("B5D2FF"))
-
-	_draw_box(BTN_PAUSE_EXIT_RECT, Color("3A2230"), 14, Color("8C485B"), 1)
-	_draw_text_centered(BTN_PAUSE_EXIT_RECT.get_center(), "EXIT GAME", 15, Color("FFB5C2"))
-
-	# Enlarged 48px tall Privacy Policy / Ad Options pill button!
-	_draw_box(BTN_PRIVACY_RECT, Color("1A2138"), 14, Color("3E4C78"), 1)
-	var privacy_lbl: String = "AD PRIVACY OPTIONS  •  PRIVACY POLICY" if (monet != null and monet.can_show_privacy_options()) else "PRIVACY POLICY  •  VELTRO GAMES"
-	_draw_text_centered(BTN_PRIVACY_RECT.get_center(), privacy_lbl, 13, Color("B8C6EC"), false)
-
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 666), "FuseBlock v1.0.0", 12, Color("7E8CB5"), false)
+	Ui.settings(self)
 
 func _draw_refill_overlay() -> void:
 	_draw_modal_scrim()
@@ -4824,20 +5355,20 @@ func _draw_refill_overlay() -> void:
 	var cur_stock: int = _powerup_count(refill_target)
 	var title_txt: String = ("OUT OF %s!" % refill_target.to_upper()) if cur_stock == 0 else ("%s STOCK: %d" % [refill_target.to_upper(), cur_stock])
 	_draw_text_shadow(Vector2(VIEW_W * 0.5, 384), title_txt, 24, Color("FFE68A") if cur_stock == 0 else Color("7CFFCD"), true, 2.0)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 412), "Buy +1 or +3 as many times as you like!", 13, Color("C2CEEE"), false)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 412), {"smash":"Break one tile through ice","bomb":"Blast a 3 by 3 area and trigger specials","shuffle":"Choose a small, matching or line tray"}[refill_target], 13, Color("C2CEEE"), false)
 
 	_draw_glossy_btn(BTN_REFILL_AD_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
 	_draw_text_shadow(BTN_REFILL_AD_RECT.get_center() + Vector2(0, -2.0), "+1 FREE  •  WATCH AD", 16, Color.WHITE, true, 1.5)
 
 	# +1 Single Buy Button
-	var can_1: bool = coins >= REFILL_COIN_COST
+	var can_1: bool = coins >= REFILL_COIN_COST and cur_stock < MAX_SMASH
 	_draw_glossy_btn(BTN_REFILL_COIN_RECT, Color("3A335C") if can_1 else Color("212538"), 16, 4.5, Color("FFD86B") if can_1 else Color("4A5478"), 2 if can_1 else 1)
 	_draw_text_shadow(Vector2(BTN_REFILL_COIN_RECT.get_center().x, BTN_REFILL_COIN_RECT.position.y + 20.0), "BUY  +1", 16, Color.WHITE if can_1 else Color("7D88AA"), true, 1.5)
 	_draw_coin_icon(Vector2(BTN_REFILL_COIN_RECT.get_center().x - 24.0, BTN_REFILL_COIN_RECT.position.y + 42.0), 8.0)
 	_draw_text_centered(Vector2(BTN_REFILL_COIN_RECT.get_center().x + 10.0, BTN_REFILL_COIN_RECT.position.y + 42.0), "%d C" % REFILL_COIN_COST, 13, Color("FFE68A") if can_1 else Color("7D88AA"))
 
 	# +3 Bundle Buy Button (SAVE 15!)
-	var can_3: bool = coins >= REFILL_PACK3_COST
+	var can_3: bool = coins >= REFILL_PACK3_COST and cur_stock <= MAX_SMASH-3
 	_draw_glossy_btn(BTN_REFILL_PACK3_RECT, Color("995814") if can_3 else Color("212538"), 16, 4.5, Color("FFE07D") if can_3 else Color("4A5478"), 2 if can_3 else 1)
 	_draw_text_shadow(Vector2(BTN_REFILL_PACK3_RECT.get_center().x, BTN_REFILL_PACK3_RECT.position.y + 20.0), "BUY  +3", 16, Color.WHITE if can_3 else Color("7D88AA"), true, 1.5)
 	_draw_coin_icon(Vector2(BTN_REFILL_PACK3_RECT.get_center().x - 26.0, BTN_REFILL_PACK3_RECT.position.y + 42.0), 8.0)
@@ -4862,28 +5393,21 @@ func _draw_refill_overlay() -> void:
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 720), shop_toast, 13, Color("7CFFCD"))
 
 func _draw_shop_overlay() -> void:
-	# Semi-transparent scrim so you immediately SEE the living board & theme transform behind the Shop!
-	draw_rect(Rect2(-layout_offset, viewport_sz), Color(0.03, 0.04, 0.08, 0.56), true)
-	_draw_box(Rect2(34, 96, 472, 784), Color(theme["card_bg"].r, theme["card_bg"].g, theme["card_bg"].b, 0.95), 28, theme["frame_border"], 2)
-	_draw_text_left(Vector2(56, 146), "SHOP", 28, Color.WHITE)
-	_draw_coin_icon(Vector2(346, 136), 11.0)
-	_draw_text_left(Vector2(366, 143), str(coins), 20, Color("FFD86B"))
-
-	_draw_box(BTN_SHOP_CLOSE_RECT, Color("2A3150"), 12, Color("485685"), 1)
-	_draw_text_centered(BTN_SHOP_CLOSE_RECT.get_center(), "X", 18, Color.WHITE)
-
-	# Clean 2-Tab Navigation Pill Bar (46px tall)
-	_draw_glossy_btn(BTN_SHOP_TAB_ITEMS, Color("2385E6") if shop_tab == 0 else Color("1C233B"), 13, 3.5, Color("A8D6FF") if shop_tab == 0 else Color("384570"), 2 if shop_tab == 0 else 1)
-	_draw_text_shadow(BTN_SHOP_TAB_ITEMS.get_center() + Vector2(0, -1.5), "POWER-UPS & THEMES", 13, Color.WHITE if shop_tab == 0 else Color("A8B6DE"), true, 1.5)
-	_draw_glossy_btn(BTN_SHOP_TAB_PACKS, Color("B57214") if shop_tab == 1 else Color("1C233B"), 13, 3.5, Color("FFE07D") if shop_tab == 1 else Color("384570"), 2 if shop_tab == 1 else 1)
-	_draw_text_shadow(BTN_SHOP_TAB_PACKS.get_center() + Vector2(0, -1.5), "COIN PACKS & VIP", 13, Color.WHITE if shop_tab == 1 else Color("A8B6DE"), true, 1.5)
-
+	_draw_modal_scrim()
+	_draw_box(Rect2(30, 86, 480, 788), Ui.INK, 30, Ui.EDGE, 2)
+	_draw_text_left(Vector2(56, 145), "Shop", 32, Color.WHITE)
+	_draw_coin_icon(Vector2(301, 135), 15.0)
+	Ui.fit(self, Vector2(373, 135), Ui.number(coins), 21, 104, Ui.GOLD)
+	_ui_button(BTN_SHOP_CLOSE_RECT, "×", 26)
+	for i in range(2):
+		var tab: Rect2 = [BTN_SHOP_TAB_ITEMS, BTN_SHOP_TAB_PACKS][i]
+		_draw_box(tab, Ui.MINT if shop_tab == i else Ui.PANEL, 15)
+		_draw_text_centered(tab.get_center(), ["Tools & worlds","Packs & ad removal"][i], 16, Ui.INK if shop_tab == i else Ui.SUB)
 	if shop_tab == 0:
-		_draw_text_left(Vector2(56, 234), "POWER-UPS  (TAP +1 OR +3)", 13, Color("A5B4DD"), false)
 		var p_defs: Array = [
 			{ "id": "smash", "name": "SMASH", "count": smash_count, "accent": Color("FFD86B") },
 			{ "id": "bomb", "name": "BOMB 3x3", "count": bomb_count, "accent": Color("FF9C70") },
-			{ "id": "shuffle", "name": "SHUFFLE", "count": shuffle_count, "accent": Color("7CF5FF") },
+			{ "id": "shuffle", "name": "SMART SHUFFLE", "count": shuffle_count, "accent": Color("7CF5FF") },
 		]
 		for i in range(3):
 			var pd: Dictionary = p_defs[i]
@@ -4892,38 +5416,40 @@ func _draw_shop_overlay() -> void:
 			_draw_box(cr, Color("151B2E"), 18, Color(acc.r, acc.g, acc.b, 0.65), 2)
 			_draw_powerup_icon_by_kind(pd["id"], Vector2(cr.get_center().x, cr.position.y + 42.0), 54.0)
 			_draw_text_shadow(Vector2(cr.get_center().x, cr.position.y + 84.0), pd["name"], 14, Color.WHITE, true, 1.5)
-			_draw_text_centered(Vector2(cr.get_center().x, cr.position.y + 106.0), "OWNED: %d" % int(pd["count"]), 12, acc)
+			_draw_text_centered(Vector2(cr.get_center().x, cr.position.y + 106.0), "%d owned" % int(pd["count"]), 14, acc)
 
 			var b1: Rect2 = _shop_powerup_btn1_rect(i)
-			var can1: bool = coins >= REFILL_COIN_COST
+			var can1: bool = coins >= REFILL_COIN_COST and pd.count < MAX_SMASH
 			_draw_glossy_btn(b1, Color("2E3B66") if can1 else Color("1F2438"), 10, 3.0, acc if can1 else Color("3A4362"), 1)
-			_draw_text_centered(b1.get_center() + Vector2(0, -1.0), "+1  •  %d C" % REFILL_COIN_COST, 12, Color.WHITE if can1 else Color("7782A6"))
+			_draw_text_centered(b1.get_center() + Vector2(0, -1.0), "+1  •  %d C" % REFILL_COIN_COST, 15, Color.WHITE if can1 else Color("7782A6"))
 
 			var b3: Rect2 = _shop_powerup_btn3_rect(i)
-			var can3: bool = coins >= REFILL_PACK3_COST
+			var can3: bool = coins >= REFILL_PACK3_COST and pd.count <= MAX_SMASH-3
 			_draw_glossy_btn(b3, Color("995814") if can3 else Color("1F2438"), 10, 3.5, Color("FFE07D") if can3 else Color("3A4362"), 2 if can3 else 1)
-			_draw_text_shadow(b3.get_center() + Vector2(0, -1.5), "+3  •  %d C" % REFILL_PACK3_COST, 12, Color("FFF4C2") if can3 else Color("7782A6"), true, 1.0)
+			_draw_text_shadow(b3.get_center() + Vector2(0, -1.5), "+3  •  %d C" % REFILL_PACK3_COST, 15, Color("FFF4C2") if can3 else Color("7782A6"), true, 1.0)
 
-		_draw_text_left(Vector2(56, 488), "BOARD THEMES  (LIVE PREVIEW)", 13, Color("A5B4DD"), false)
+		_draw_text_left(Vector2(56, 512), "Worlds", 19, Color.WHITE)
+		Ui.fit(self,Vector2(318,506),"Trial • %d Classic clears left"%trial_left if trial_left else "Tap a world to preview or try",15,312,Ui.MINT)
 		for i in range(GameData.THEMES.size()):
 			var t: Dictionary = GameData.THEMES[i]
 			var tr: Rect2 = _shop_theme_rect(i)
 			var owned: bool = unlocked_themes.has(t["id"])
-			var equipped: bool = (theme_id == t["id"])
+			var equipped: bool = (theme.id == t["id"])
 			var bd: Color = Color("2ED8A3") if equipped else (Color("566699") if owned else Color("333D60"))
 			_draw_box(tr, t["frame_bg"], 16, bd, 3 if equipped else 1)
 			_draw_text_left(Vector2(tr.position.x + 14, tr.position.y + 26), t["name"], 15, Color.WHITE)
 			for ci in range(5):
 				draw_circle(Vector2(tr.position.x + 22 + ci * 20, tr.position.y + 52), 7.5, t["colors"][ci])
-			var st_lbl: String = "EQUIPPED" if equipped else ("USE" if owned else ("%d C" % int(t["price"])))
+			var st_lbl: String = "TRIAL" if equipped and not owned else "EQUIPPED" if equipped else ("USE" if owned else ("%d C" % _world_price(t.id)))
 			var st_col: Color = Color("7CFFCD") if equipped else (Color("96C8FF") if owned else Color("FFD86B"))
 			_draw_text_centered(Vector2(tr.position.x + tr.size.x - 42, tr.position.y + 52), st_lbl, 12, st_col)
 
-		_draw_glossy_btn(BTN_SHOP_GOTO_PACKS, Color("7A4A12"), 15, 4.0, Color("FFD86B"), 2)
-		_draw_coin_icon(Vector2(BTN_SHOP_GOTO_PACKS.position.x + 32.0, BTN_SHOP_GOTO_PACKS.get_center().y - 2.0), 11.0)
-		_draw_text_shadow(BTN_SHOP_GOTO_PACKS.get_center() + Vector2(10.0, -2.0), "NEED MORE COINS?  →  COIN PACKS", 13, Color("FFF4C2"), true, 1.5)
+		_ui_button(BTN_TOOLKIT, "1 of each   •   %d C"%REFILL_PACK3_COST, 16)
+		_ui_button(BTN_SHOP_GOTO_PACKS, "Coin packs", 16)
+		if shop_toast_timer <= 0:
+			Ui.fit(self,Vector2(270,815),"%d stars   •   15 / 30 stars save 10%% / 20%% on worlds"%_star_total(),15,420,Ui.GOLD)
 	else:
-		_draw_text_left(Vector2(56, 244), "STORE PACKS  (GOOGLE PLAY BILLING)", 13, Color("A5B4DD"), false)
+		_draw_text_left(Vector2(56, 244), "Google Play purchases", 16, Ui.SUB, false)
 		var pack_icons: Array[String] = ["noads", "chest", "coin", "coins_pile"]
 		for i in range(Monetization.PRODUCTS.size()):
 			var prod: Dictionary = Monetization.PRODUCTS[i]
@@ -4993,21 +5519,37 @@ func _draw_confirm_reset_overlay() -> void:
 func _draw_how_to_play_overlay() -> void:
 	_draw_modal_scrim()
 	_draw_box(Rect2(36, 126, 468, 710), Color(0.10, 0.13, 0.22, 0.99), 28, Color("5C7AC4"), 2)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 174), "HOW TO PLAY", 28, Color.WHITE)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 206), "No timer stress — think ahead & chain combos!", 13, Color("A8B7E0"), false)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 174), "How to play", 28, Color.WHITE)
+	_draw_text_centered(Vector2(VIEW_W * 0.5, 206), "Take your time. Timers count moves.", 13, Color("A8B7E0"), false)
 
 	var cards: Array = [
-		{ "y": 236.0, "col": Color("FFB02E"), "title": "1. FUSE 3+ SAME COLOR", "line1": "Drop matching gems touching each other.", "line2": "3+ fuse into a T2 Diamond (5+ jumps to T3 Star)!", "kind": "fuse" },
-		{ "y": 362.0, "col": Color("2ED8A3"), "title": "2. CLEAR LINES & 3x3 BLAST", "line1": "Fill any full row or column to clear it.", "line2": "Clearing a T2 Diamond triggers a 3x3 BLAST!", "kind": "t2" },
-		{ "y": 488.0, "col": Color("C59CFF"), "title": "3. UNLEASH COLOR NOVA", "line1": "Feed a T3 Prism Star or clear it in a line.", "line2": "Wipes EVERY gem of that color on the board!", "kind": "t3" },
-		{ "y": 614.0, "col": Color("70E8FF"), "title": "4. ICE, TIMERS & POWER-UPS", "line1": "Fuse next to Ice to shatter its frost shield.", "line2": "Clear # Timers before 0 or they turn to Stone!", "kind": "ice" },
+		{ "y": 236.0, "col": Color("FFB02E"), "title": "1. Match colors", "line1": "Touch a matching gem already on the board.", "line2": "3+ create a Diamond. 5+ can create a Star.", "kind": "fuse" },
+		{ "y": 362.0, "col": Color("2ED8A3"), "title": "2. Clear lines", "line1": "Fill a row or column to clear it.", "line2": "Clearing a T2 Diamond triggers a 3x3 BLAST!", "kind": "t2" },
+		{ "y": 488.0, "col": Color("C59CFF"), "title": "3. Trigger a Color Nova", "line1": "Fuse a Prism Star or clear it in a line.", "line2": "All gems of that color light up and clear.", "kind": "t3" },
+		{ "y": 614.0, "col": Color("70E8FF"), "title": "4. Ice and timers", "line1": "Fuse next to Ice to shatter its frost shield.", "line2": "Clear timers before zero to avoid stone.", "kind": "ice" },
 	]
+	if advanced_help:
+		var details := [
+			["HOLD • ONCE PER TRAY", "Tap Hold, then a piece to store or swap.", "The first deposit draws a replacement."],
+			["FEVER • 5 MOVES AT x2", "Charge with fusions, clears and ice hits.", "First drop matches a nearby color."],
+			["PAIR SPECIALS", "Fuse or detonate neighbors. Two Diamonds", "clear a cross. Two Stars clear all colors."],
+			["CHAIN REACTIONS", "Star + Diamond blasts the Star's color.", "Pairs or 3 waves extend Fever up to twice."],
+		]
+		for i in range(cards.size()):
+			cards[i].title = details[i][0]
+			cards[i].line1 = details[i][1]
+			cards[i].line2 = details[i][2]
+			cards[i].kind = ["fuse", "flame", "t2", "t3"][i]
+	_ui_button(REPLAY, "Practice", 16)
+	_draw_box(HELP_TOGGLE, Color("243052"), 14, Color("6E90DD"), 1)
+	_draw_text_centered(HELP_TOGGLE.get_center(), "Basics" if advanced_help else "Advanced tips", 14, Color("B8DEFF"))
 	for cd in cards:
-		var cr := Rect2(58.0, float(cd["y"]), 424.0, 110.0)
+		var cr := Rect2(58.0, 231.0 + (float(cd["y"]) - 236.0) * 0.93, 424.0, 110.0)
 		var acc: Color = cd["col"]
 		_draw_box(cr, Color("161D33"), 18, Color(acc.r, acc.g, acc.b, 0.72), 2)
 		var icon_r := Rect2(cr.position.x + 16.0, cr.position.y + 27.0, 56.0, 56.0)
 		match str(cd["kind"]):
+			"flame": _draw_ui_icon("flame", icon_r.get_center(), 52)
 			"fuse":
 				_draw_tile(Rect2(icon_r.position.x, icon_r.position.y + 12.0, 34, 34), 1, 1)
 				_draw_tile(Rect2(icon_r.position.x + 22.0, icon_r.position.y + 6.0, 36, 36), 1, 2)
@@ -5017,12 +5559,11 @@ func _draw_how_to_play_overlay() -> void:
 				_draw_tile(icon_r, 4, 3)
 			"ice":
 				_draw_tile(icon_r, 3, 1, 1.0, 0.0, 1.0, 1.0, 3, 8, true)
-		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 34.0), str(cd["title"]), 15, acc)
-		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 62.0), str(cd["line1"]), 13, Color.WHITE, false)
-		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 84.0), str(cd["line2"]), 13, Color("B5C4EB"), false)
+		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 34.0), str(cd["title"]), 17, acc)
+		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 62.0), str(cd["line1"]), 14, Color.WHITE, false)
+		_draw_text_left(Vector2(cr.position.x + 88.0, cr.position.y + 84.0), str(cd["line2"]), 14, Color("B5C4EB"), false)
 
-	_draw_glossy_btn(BTN_HOWTO_CLOSE_RECT, Color("24C992"), 16, 4.5, Color("A4FFE1"), 2)
-	_draw_text_shadow(BTN_HOWTO_CLOSE_RECT.get_center() + Vector2(0, -1.5), "GOT IT!", 19, Color.WHITE, true, 1.5)
+	_ui_button(BTN_HOWTO_CLOSE_RECT, "Got it", 19, true)
 
 func _draw_mock_ad_overlay() -> void:
 	_draw_modal_scrim()
@@ -5059,7 +5600,7 @@ func _draw_studio_splash() -> void:
 
 	# Full-viewport obsidian backdrop matching veltro_logo_512.png corner pixel exactly
 	var bg_col := Color(0.0588, 0.0745, 0.1216, master_a)
-	draw_rect(Rect2(-layout_offset, viewport_sz), bg_col, true)
+	draw_rect(Rect2(-layout_offset / layout_scale, viewport_sz / layout_scale), bg_col, true)
 
 	var center := Vector2(VIEW_W * 0.5, VIEW_H * 0.44)
 	var emerge_k: float = _ease_out_cubic(splash_t / 0.46)

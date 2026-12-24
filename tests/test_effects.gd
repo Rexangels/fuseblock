@@ -1,0 +1,35 @@
+extends SceneTree
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func run() -> void:
+	create_timer(4.0).timeout.connect(func(): quit(1))
+	var fx := SoundFX.new()
+	fx.set_music_enabled(false)
+	root.add_child(fx)
+	fx.drop(1)
+	fx.drop(5, true)
+	assert(fx._pool[0].pitch_scale > fx._pool[1].pitch_scale)
+	assert(fx._pool_idx == 3)
+	fx.fuse(2)
+	fx.fuse(2)
+	assert(fx._pool_idx == 4)
+	fx.chain_wave(2)
+	fx.chain_wave(3)
+	assert(fx._pool_idx == 5)
+	fx.fever()
+	fx.fever_extension()
+	assert(fx._pool_idx == 8)
+	fx.chest_open()
+	fx.coin()
+	assert(fx._pool_idx == 10)
+	fx.set_ad_ducking(true)
+	fx.drop(2)
+	assert(fx._pool_idx == 10)
+	fx.set_ad_ducking(false)
+	fx.muted = true
+	fx.fever()
+	assert(fx._pool_idx == 10)
+	print("Effect checks passed")
+	quit()

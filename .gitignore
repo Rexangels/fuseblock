@@ -12,7 +12,17 @@ keys/
 builds/
 *.apk
 *.aab
-android/build/
+android/build/*
+!android/build/build.gradle
+!android/build/src/
+android/build/src/*
+!android/build/src/main/
+android/build/src/main/*
+!android/build/src/main/AndroidManifest.xml
+!android/build/src/main/java/
+!android/build/src/main/res/
+android/build/src/main/res/*
+!android/build/src/main/res/xml/
 
 # OS & temporary files
 .DS_Store

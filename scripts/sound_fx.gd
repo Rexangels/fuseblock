@@ -6,20 +6,85 @@ extends Node
 # shattering glass ice, deep sub-bass Nova boom, and urgent hazard tick-tock).
 
 const MIX_RATE: int = 22050
+var sound_rng := RandomNumberGenerator.new()
 var muted: bool = false
 var music_enabled: bool = true
 var haptics_enabled: bool = true
 var ad_ducking: bool = false
 var _pool: Array[AudioStreamPlayer] = []
 var _pool_idx: int = 0
-var _bgm_player: AudioStreamPlayer
-var _bgm_chal_player: AudioStreamPlayer
-var _bgm_stream: AudioStream
-var _bgm_chal_stream: AudioStream
-var _bgm_target_db: float = -10.5
-var _bgm_chal_target_db: float = -60.0
+# Per-track trim matches both original masters to the new -17 LUFS edits.
+const REGULAR = [["geometry", 0.0], ["velvet_midnight", -4.7], ["summit", 0.0]]
+const CHALLENGE = [["streak", 0.0], ["challenge", -5.0]]
+
+class Playlist extends AudioStreamPlayer:
+	var tracks: Array
+	var cursor := 0
+	var bookmark: String
+	var trim_db := 0.0
+
+	func _init(entries: Array, mode: String) -> void:
+		tracks = entries
+		bookmark = "user://music_%s.txt" % mode
+		if FileAccess.file_exists(bookmark):
+			var file := FileAccess.open(bookmark, FileAccess.READ)
+			if file:
+				cursor = posmod(file.get_line().to_int(), tracks.size())
+		finished.connect(_advance)
+		volume_linear = 0.0
+
+	func _advance() -> void:
+		stream = null
+		volume_linear = 0.0
+
+	func _select_track() -> void:
+		for attempt in tracks.size():
+			var entry: Array = tracks[cursor]
+			cursor = (cursor + 1) % tracks.size()
+			var path := "res://assets/audio/bgm_%s.ogg" % entry[0]
+			if not ResourceLoader.exists(path):
+				continue
+			var song := load(path) as AudioStreamOggVorbis
+			if song == null:
+				continue
+			song.loop = false
+			stream = song
+			trim_db = entry[1]
+			var file := FileAccess.open(bookmark, FileAccess.WRITE)
+			if file:
+				file.store_line(str(cursor))
+			return
+		tracks = []
+
+	func mix(active: bool, level_db: float, delta: float) -> void:
+		if active and stream == null:
+			_select_track()
+			if stream != null:
+				stream_paused = false
+				play()
+		if stream == null:
+			return
+		if active:
+			stream_paused = false
+		elif stream_paused:
+			return
+		var target := db_to_linear(level_db + trim_db) if active else 0.0
+		volume_linear = lerpf(volume_linear, target, 1.0 - exp(-delta * 4.0))
+		if not active and volume_linear < 0.001:
+			stream_paused = true
+			volume_linear = 0.0
+
+var _regular := Playlist.new(REGULAR, "regular")
+var _challenge := Playlist.new(CHALLENGE, "challenge")
+var _music_db := -13.0
+var _burst_duck := 0.0
 var _challenge_music_active: bool = false
-var _last_play_ms: int = 0
+var _last_play_ms: int = -100
+var _last_coin := -200
+var _last_fusion := -100
+var _recent_tier := 0
+var _last_wave := -100
+var _drop_bias := 1.0
 var _stack_count: int = 0
 
 var _s_pickup: AudioStreamWAV
@@ -48,108 +113,51 @@ func _ready() -> void:
 		p.volume_db = 0.0
 		add_child(p)
 		_pool.append(p)
-	_bgm_player = AudioStreamPlayer.new()
-	_bgm_player.volume_db = -10.5
-	add_child(_bgm_player)
-	_bgm_chal_player = AudioStreamPlayer.new()
-	_bgm_chal_player.volume_db = -60.0
-	add_child(_bgm_chal_player)
+	add_child(_regular)
+	add_child(_challenge)
 	_build_sounds()
-	_load_bgm()
-	if _bgm_stream != null:
-		_bgm_player.stream = _bgm_stream
-		if music_enabled:
-			_bgm_player.play()
-	if _bgm_chal_stream != null:
-		_bgm_chal_player.stream = _bgm_chal_stream
-
-func _load_ogg_or_wav(path: String) -> AudioStream:
-	if not ResourceLoader.exists(path):
-		return null
-	var res = load(path)
-	if res is AudioStreamOggVorbis:
-		res.loop = true
-		return res
-	elif res is AudioStreamWAV:
-		res.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		res.loop_begin = 0
-		res.loop_end = int(res.get_length() * float(res.mix_rate))
-		return res
-	elif res is AudioStream:
-		return res
-	return null
-
-func _load_bgm() -> void:
-	_bgm_stream = _load_ogg_or_wav("res://assets/audio/bgm_velvet_midnight.ogg")
-	_bgm_chal_stream = _load_ogg_or_wav("res://assets/audio/bgm_challenge.ogg")
 
 func _process(delta: float) -> void:
-	if _bgm_player == null:
+	_burst_duck = move_toward(_burst_duck, 0.0, delta * 5.0)
+	if ad_ducking or not music_enabled:
 		return
-	if ad_ducking:
-		_bgm_player.stream_paused = true
-		if _bgm_chal_player != null:
-			_bgm_chal_player.stream_paused = true
-		return
-	if _bgm_player.stream_paused:
-		_bgm_player.stream_paused = false
-	if _bgm_chal_player != null and _bgm_chal_player.stream_paused:
-		_bgm_chal_player.stream_paused = false
-	if not music_enabled:
-		if _bgm_player.playing:
-			_bgm_player.stop()
-		if _bgm_chal_player != null and _bgm_chal_player.playing:
-			_bgm_chal_player.stop()
-		return
-	var use_chal: bool = _challenge_music_active and _bgm_chal_stream != null
-	if use_chal:
-		if not _bgm_chal_player.playing:
-			_bgm_chal_player.volume_db = -32.0
-			_bgm_chal_player.play()
-		_bgm_chal_player.volume_db = lerpf(_bgm_chal_player.volume_db, _bgm_chal_target_db, minf(1.0, delta * 3.5))
-		_bgm_player.volume_db = lerpf(_bgm_player.volume_db, -48.0, minf(1.0, delta * 4.5))
-		if _bgm_player.playing and _bgm_player.volume_db <= -44.0:
-			_bgm_player.stop()
-	else:
-		if not _bgm_player.playing and _bgm_stream != null:
-			_bgm_player.volume_db = -28.0
-			_bgm_player.play()
-		_bgm_player.volume_db = lerpf(_bgm_player.volume_db, _bgm_target_db, minf(1.0, delta * 3.5))
-		if _bgm_chal_player != null and _bgm_chal_player.playing:
-			_bgm_chal_player.volume_db = lerpf(_bgm_chal_player.volume_db, -48.0, minf(1.0, delta * 4.5))
-			if _bgm_chal_player.volume_db <= -44.0:
-				_bgm_chal_player.stop()
-	_bgm_player.pitch_scale = 1.0 # Always locked to exact concert pitch so SFX never drift out of key!
-	if _bgm_chal_player != null:
-		_bgm_chal_player.pitch_scale = 1.0
+	var daily := _challenge_music_active and not _challenge.tracks.is_empty()
+	_regular.mix(not daily, _music_db - _burst_duck, delta)
+	_challenge.mix(daily, _music_db - 1.0 - _burst_duck, delta)
+
+func _pause_music() -> void:
+	for player in [_regular, _challenge]:
+		player.stream_paused = true
+		player.volume_linear = 0.0
 
 func set_ad_ducking(active: bool) -> void:
 	ad_ducking = active
-	if _bgm_player != null:
-		_bgm_player.stream_paused = active
-	if _bgm_chal_player != null:
-		_bgm_chal_player.stream_paused = active
+	if active:
+		_pause_music()
 
 func set_music_enabled(enabled: bool) -> void:
 	music_enabled = enabled
-	if _bgm_player == null:
+	if not enabled:
+		_pause_music()
+
+var world := "midnight"
+
+func set_world(id: String) -> void:
+	if id == world:
 		return
-	if not music_enabled:
-		_bgm_player.stop()
-		if _bgm_chal_player != null:
-			_bgm_chal_player.stop()
+	world = id
+	_regular.stop()
+	_regular._advance()
+	_regular.cursor = 0
+	match id:
+		"sunset": _regular.tracks = [CHALLENGE[0],REGULAR[2],REGULAR[0]]
+		"sakura": _regular.tracks = [REGULAR[0],REGULAR[1],REGULAR[2]]
+		"cyber": _regular.tracks = [REGULAR[2],REGULAR[1],REGULAR[0]]
+		_: _regular.tracks = REGULAR
 
 func set_music_mood(in_gameplay: bool, fever: bool, challenge_mode: bool = false) -> void:
 	_challenge_music_active = challenge_mode and in_gameplay
-	if fever and in_gameplay:
-		_bgm_target_db = -8.8
-		_bgm_chal_target_db = -12.0
-	elif in_gameplay:
-		_bgm_target_db = -10.5
-		_bgm_chal_target_db = -13.5
-	else:
-		_bgm_target_db = -15.5
-		_bgm_chal_target_db = -18.5
+	_music_db = (-7.0 if fever else -8.0) if in_gameplay else -13.0
 
 func _build_sounds() -> void:
 	# Strictly pure Bb Major / G Minor pentatonic (Bb, C, D, F, G ONLY — verified via FFT chromagram
@@ -190,8 +198,8 @@ func vibrate(duration_ms: int = 18) -> void:
 	if OS.has_feature("android") or OS.has_feature("ios"):
 		Input.vibrate_handheld(duration_ms)
 
-func _play(stream: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -8.0) -> void:
-	if muted or stream == null or _pool.is_empty():
+func _play(stream: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -8.0, featured := false) -> void:
+	if muted or ad_ducking or stream == null or _pool.is_empty():
 		return
 	# Anti-stacking soft limiter: if multiple SFX fire on the same combo frame, trim extra voices smoothly!
 	var now_ms: int = Time.get_ticks_msec()
@@ -200,7 +208,12 @@ func _play(stream: AudioStreamWAV, pitch: float = 1.0, vol_db: float = -8.0) -> 
 	else:
 		_stack_count = 0
 	_last_play_ms = now_ms
+	if _stack_count >= 2:
+		_burst_duck = 3.0
 	var trim_db: float = float(_stack_count) * -2.8
+	if featured:
+		trim_db = maxf(-3.0, trim_db)
+		_burst_duck = 3.5
 
 	var p: AudioStreamPlayer = _pool[_pool_idx]
 	_pool_idx = (_pool_idx + 1) % _pool.size()
@@ -217,8 +230,15 @@ func button() -> void:
 	_play(_s_btn, 1.0, -11.5)
 	vibrate(8)
 
-func drop() -> void:
-	_play(_s_drop, 1.0 + randf_range(-0.02, 0.02), -9.0)
+func drop(cells := 3, hot := false) -> void:
+	# Larger pieces land lower. Alternate small offsets for repeated shapes.
+	_drop_bias *= -1.0
+	var weight := clampi(cells, 1, 5) - 3
+	var speed := 1.0 - weight * 0.045 + _drop_bias * sound_rng.randf_range(0.012, 0.032)
+	var pitch := float({"sakura":0.93,"sunset":1.06,"cyber":1.12}.get(world,1.0))
+	_play(_s_drop, speed*pitch, (-13.0 if world == "sakura" else -11.0) + weight * 0.4)
+	if hot:
+		_play(_s_tick, 1.1, -16.0)
 	vibrate(14)
 
 func invalid() -> void:
@@ -235,8 +255,22 @@ func fuse(new_tier: int) -> void:
 	if _s_fuse_tiers.is_empty():
 		return
 	var idx: int = clampi(new_tier - 2, 0, _s_fuse_tiers.size() - 1)
-	_play(_s_fuse_tiers[idx], 1.0, -8.5)
+	var now := Time.get_ticks_msec()
+	if now - _last_fusion < 55 and new_tier <= _recent_tier:
+		return
+	_last_fusion = now
+	_recent_tier = new_tier
+	_play(_s_fuse_tiers[idx], 1.0, -11.0 + idx)
+	if idx > 0:
+		_play(_s_drop, 0.82, -14.0)
 	vibrate(20 + new_tier * 6)
+
+func chain_wave(wave: int) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _last_wave < 45:
+		return
+	_last_wave = now
+	_play(_s_ice, 0.85 + 0.09 * clampi(wave, 2, 5), -16.0)
 
 func zap() -> void:
 	_play(_s_zap, 1.0, -9.5)
@@ -247,11 +281,16 @@ func nova() -> void:
 	vibrate(50)
 
 func fever() -> void:
-	_play(_s_fever, 1.0, -7.5)
+	_play(_s_fever, 1.0, -9.0, true)
+	_play(_s_zap, 0.78, -16.0)
 	vibrate(40)
 
+func fever_extension() -> void:
+	_play(_s_defuse, 1.0, -12.0)
+	vibrate(16)
+
 func stage_clear() -> void:
-	_play(_s_stage_clear, 1.0, -7.5)
+	_play(_s_stage_clear, 1.0, -9.0, true)
 	vibrate(38)
 
 func defuse() -> void:
@@ -263,15 +302,21 @@ func stone_lock() -> void:
 	vibrate(28)
 
 func coin() -> void:
-	_play(_s_coin, 1.0, -10.0)
+	var now := Time.get_ticks_msec()
+	if now - _last_coin < 120:
+		return
+	_last_coin = now
+	_play(_s_coin, 1.0, -12.0)
 	vibrate(12)
 
 func ice_crack() -> void:
-	_play(_s_ice, 1.0 + randf_range(-0.04, 0.04), -9.0)
+	_play(_s_ice, 1.0 + sound_rng.randf_range(-0.04, 0.04), -9.0)
 	vibrate(18)
 
 func chest_open() -> void:
-	_play(_s_chest, 1.0, -7.0)
+	_last_coin = Time.get_ticks_msec()
+	_play(_s_chest, 1.0, -9.0, true)
+	_play(_s_drop, 0.72, -12.0)
 	vibrate(42)
 
 func tick() -> void:
@@ -331,7 +376,7 @@ func _make_wood_thock(base_f: float, dur: float) -> AudioStreamWAV:
 		var f: float = lerpf(base_f * 1.4, base_f * 0.68, pow(t, 0.45))
 		ph += TAU * f / MIX_RATE
 		var env: float = minf(1.0, t * 80.0) * pow(1.0 - t, 2.4)
-		var click: float = (randf() * 2.0 - 1.0) * pow(1.0 - t, 14.0) * 0.55
+		var click: float = (sound_rng.randf() * 2.0 - 1.0) * pow(1.0 - t, 14.0) * 0.55
 		s[i] = (sin(ph) * 0.82 + sin(ph * 2.75) * 0.25 * pow(1.0 - t, 5.0) + click) * env
 	return _normalize_and_wav(s, 0.90)
 
@@ -415,7 +460,7 @@ func _make_nova_boom() -> AudioStreamWAV:
 		var sub_f: float = lerpf(135.0, 42.0, pow(t, 0.5))
 		sub_ph += TAU * sub_f / MIX_RATE
 		var sub_env: float = minf(1.0, t * 50.0) * pow(1.0 - t, 1.6)
-		var punch: float = (randf() * 2.0 - 1.0) * pow(1.0 - t, 9.0) * 0.45
+		var punch: float = (sound_rng.randf() * 2.0 - 1.0) * pow(1.0 - t, 9.0) * 0.45
 		s[i] = sin(sub_ph) * sub_env * 0.85 + punch
 	for idx in range(notes.size()):
 		var f: float = notes[idx]
@@ -442,7 +487,7 @@ func _make_zap(dur: float) -> AudioStreamWAV:
 		ph += TAU * lerpf(960.0, 180.0, pow(t, 0.5)) / MIX_RATE
 		sub_ph += TAU * lerpf(120.0, 50.0, t) / MIX_RATE
 		var env: float = minf(1.0, t * 65.0) * pow(1.0 - t, 1.6)
-		var crackle: float = (randf() * 2.0 - 1.0) * pow(1.0 - t, 3.5) * 0.45
+		var crackle: float = (sound_rng.randf() * 2.0 - 1.0) * pow(1.0 - t, 3.5) * 0.45
 		s[i] = (sin(ph) * 0.50 + sin(sub_ph) * 0.55 + crackle) * env
 	return _normalize_and_wav(s, 0.92)
 
@@ -455,7 +500,7 @@ func _make_hammer(dur: float) -> AudioStreamWAV:
 		var t: float = float(i) / float(n)
 		ph += TAU * lerpf(210.0, 48.0, pow(t, 0.65)) / MIX_RATE
 		var env: float = minf(1.0, t * 90.0) * pow(1.0 - t, 2.0)
-		var crack: float = (randf() * 2.0 - 1.0) * pow(1.0 - t, 5.5) * 0.85
+		var crack: float = (sound_rng.randf() * 2.0 - 1.0) * pow(1.0 - t, 5.5) * 0.85
 		s[i] = (sin(ph) * 0.78 + crack) * env
 	return _normalize_and_wav(s, 0.94)
 
@@ -468,7 +513,7 @@ func _make_stone_crumble(dur: float) -> AudioStreamWAV:
 		var t: float = float(i) / float(n)
 		ph += TAU * lerpf(130.0, 45.0, t) / MIX_RATE
 		var env: float = minf(1.0, t * 60.0) * pow(1.0 - t, 1.7)
-		var grit: float = (randf() * 2.0 - 1.0) * (0.45 + 0.4 * sin(t * 90.0)) * pow(1.0 - t, 2.2)
+		var grit: float = (sound_rng.randf() * 2.0 - 1.0) * (0.45 + 0.4 * sin(t * 90.0)) * pow(1.0 - t, 2.2)
 		s[i] = (sin(ph) * 0.65 + grit * 0.55) * env
 	return _normalize_and_wav(s, 0.90)
 
@@ -480,7 +525,7 @@ func _make_ice_shatter(dur: float) -> AudioStreamWAV:
 	var glass_freqs: Array[float] = [2180.0, 2940.0, 3620.0, 4410.0]
 	for i in range(n):
 		var t: float = float(i) / float(n)
-		var snap: float = (randf() * 2.0 - 1.0) * pow(1.0 - t, 9.0) * 0.9
+		var snap: float = (sound_rng.randf() * 2.0 - 1.0) * pow(1.0 - t, 9.0) * 0.9
 		var val: float = snap
 		for idx in range(glass_freqs.size()):
 			var delay: float = float(idx) * 0.018
@@ -498,5 +543,5 @@ func _make_tick(dur: float) -> AudioStreamWAV:
 	for i in range(n):
 		var t: float = float(i) / float(n)
 		var env: float = minf(1.0, t * 120.0) * pow(1.0 - t, 5.0)
-		s[i] = (sin(TAU * 1350.0 * float(i) / MIX_RATE) * 0.7 + (randf() * 2.0 - 1.0) * 0.35) * env
+		s[i] = (sin(TAU * 1350.0 * float(i) / MIX_RATE) * 0.7 + (sound_rng.randf() * 2.0 - 1.0) * 0.35) * env
 	return _normalize_and_wav(s, 0.80)
