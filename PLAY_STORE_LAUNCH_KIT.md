@@ -110,16 +110,25 @@ Check these exact **Data Types** (matching official Google Mobile Ads + Play Bil
 
 ## 5. Swapping AdMob Test IDs → Live Production IDs (3 Places)
 
-> **IMPORTANT:** Keep Google's official **Test IDs** active during **Internal Testing** and **Closed Testing** so you never risk invalid-traffic suspension! Swap to your live AdMob IDs right before promoting to **Production**.
+> **IMPORTANT:** Keep Google's official **Test IDs** active during **Internal Testing** and **Closed Testing** so you never risk invalid-traffic suspension! Swap to your live AdMob IDs below right before promoting to **Production** (and link FuseBlock's Play Store listing inside AdMob so readiness review completes).
 
-1. **`project.godot`** (or in Godot Editor: *Project → Project Settings → General → Admob → General → Android → App Id*):
-   - Replace `ca-app-pub-3940256099942544~3347511713` with your live **AdMob App ID** (`ca-app-pub-XXXXXXXXXXXXXXXX~YYYYYYYYYY`).
+**Verified Live AdMob IDs (`pub-8875223286898248` · created in AdMob):**
+| Setting | Live Production Value |
+| :--- | :--- |
+| **Publisher ID (`web/app-ads.txt`)** | `google.com, pub-8875223286898248, DIRECT, f08c47fec0942fa0` *(updated in repo)* |
+| **Android App ID (`ADMOB_APP_ID_ANDROID`)** | `ca-app-pub-8875223286898248~4305497813` |
+| **Rewarded (`FuseBlock_Rewarded_Android`)** | `ca-app-pub-8875223286898248/8417645989` |
+| **Interstitial (`FuseBlock_Interstitial_Android`)** | `ca-app-pub-8875223286898248/1780919595` |
+
+1. **`android/build/AndroidManifest.xml`** *(and `android/build/src/.../AndroidManifest.xml` / Godot Project Settings → AdMob → Android → App Id)*:
+   - Replace `ca-app-pub-3940256099942544~3347511713` with `ca-app-pub-8875223286898248~4305497813`.
 2. **`scripts/monetization.gd`** (lines 7–9):
-   - Replace `ADMOB_APP_ID_ANDROID` with your live **AdMob App ID**.
-   - Replace `ADMOB_REWARDED_ID_ANDROID` with your live **Rewarded Ad Unit ID**.
-   - Replace `ADMOB_INTERSTITIAL_ID_ANDROID` with your live **Interstitial Ad Unit ID**.
-3. **`web/app-ads.txt`**:
-   - Paste your AdMob publisher line (e.g. `google.com, pub-XXXXXXXXXXXXXXXX, DIRECT, f08c47fec0942fa0`) and deploy `web/` to your Cloudflare Worker so `https://fuseblock.support-veltrogames.workers.dev/app-ads.txt` returns `200 OK`.
+   - Replace `ADMOB_APP_ID_ANDROID` with `ca-app-pub-8875223286898248~4305497813`.
+   - Replace `ADMOB_REWARDED_ID_ANDROID` with `ca-app-pub-8875223286898248/8417645989`.
+   - Replace `ADMOB_INTERSTITIAL_ID_ANDROID` with `ca-app-pub-8875223286898248/1780919595`.
+3. **`web/app-ads.txt`** *(already updated locally!)*:
+   - Contains `google.com, pub-8875223286898248, DIRECT, f08c47fec0942fa0`.
+   - Deploy `web/` to your Cloudflare Worker so `https://fuseblock.support-veltrogames.workers.dev/app-ads.txt` serves the updated publisher ID (`200 OK`).
 
 ---
 
