@@ -34,7 +34,7 @@ F sm(F x) {
 }
 F sq(F x) { return x * x; }
 F rnd() { return F(rand()) / RAND_MAX; }
-const int W = 720, H = 1280, N = W * H;
+const int W = 1080, H = 1920, N = W * H;
 V im[N], white{1, 1, 1}, gold{1, .235, .002}, blue{.002, .055, 1},
     cyan{.003, .5, 1}, pink{1, .004, .22}, violet{.27, .004, 1};
 F depth[N], t, zoom, tilt, roll, off;
@@ -43,10 +43,11 @@ F sec, macro;
 unsigned char out[N * 3], mask[N];
 V proj(V p) {
   F f = zoom / (14 - p.z);
-  return {360 + f * p.x, 640 - f * p.y, 14 - p.z};
+  return {W/2 + f * p.x, H/2 - f * p.y, 14 - p.z};
 }
 V world(V p) { return p.X(tilt).Z(roll) + V{0, off, 0}; }
 void spark(V p, F r, V c, F streak = 0) {
+  p.x *= 1.5f; p.y *= 1.5f; r *= 1.5f; streak *= 1.5f;
   int x = p.x, y = p.y;
   if (x < 0 || x >= W || y < 0 || y >= H || p.z < 1)
     return;
@@ -76,10 +77,10 @@ void gem(V P, V ang, F s, V col, F neon, F heat, int seed, bool shard = false) {
     dz = inv({0, 0, -1}) * (1 / s);
   F h = shard ? .22 : .49;
   for (int j = max(0, int(pc.y) - b); j <= min(H - 1, int(pc.y) + b); j++) {
-    V D = dz + dy * (j - 640);
+    V D = dz + dy * (j - H/2);
     for (int i = max(0, int(pc.x) - b); i <= min(W - 1, int(pc.x) + b); i++) {
       int k = j * W + i;
-      V d = D + dx * (i - 360);
+      V d = D + dx * (i - W/2);
       F l = 0, r = depth[k];
       V normal;
       auto clip = [&](F a, F b, F w, V n) {
@@ -178,7 +179,7 @@ V buf[M], tmp[M], glow[M];
 void post() {
   for (int j = 0; j < H / 4; j++)
     for (int i = 0; i < W / 4; i++) {
-      int k = j * 180 + i;
+      int k = j * (W/4) + i;
       V a;
       for (int y = 0; y < 4; y++)
         for (int x = 0; x < 4; x++) {
@@ -189,19 +190,19 @@ void post() {
       glow[k] = {};
     }
   for (int r : {1, 2, 5, 12}) {
-    for (int j = 0; j < 320; j++)
-      for (int i = 0; i < 180; i++) {
+    for (int j = 0; j < (H/4); j++)
+      for (int i = 0; i < (W/4); i++) {
         V a;
-        for (int x = max(0, i - r); x <= min(179, i + r); x++)
-          a = a + buf[j * 180 + x];
-        tmp[j * 180 + i] = a * (1.f / (2 * r + 1));
+        for (int x = max(0, i - r); x <= min((W/4-1), i + r); x++)
+          a = a + buf[j * (W/4) + x];
+        tmp[j * (W/4) + i] = a * (1.f / (2 * r + 1));
       }
-    for (int j = 0; j < 320; j++)
-      for (int i = 0; i < 180; i++) {
-        int k = j * 180 + i;
+    for (int j = 0; j < (H/4); j++)
+      for (int i = 0; i < (W/4); i++) {
+        int k = j * (W/4) + i;
         V a;
-        for (int y = max(0, j - r); y <= min(319, j + r); y++)
-          a = a + tmp[y * 180 + i];
+        for (int y = max(0, j - r); y <= min((H/4-1), j + r); y++)
+          a = a + tmp[y * (W/4) + i];
         buf[k] = a * (1.f / (2 * r + 1));
         glow[k] = glow[k] + buf[k] * .13f;
       }
@@ -212,12 +213,12 @@ void post() {
   };
   for (int j = 0; j < H; j++)
     for (int i = 0; i < W; i++) {
-      int k = j * W + i, m = (j / 4) * 180 + i / 4;
+      int k = j * W + i, m = (j / 4) * (W/4) + i / 4;
       F a = (i % 4) * .25f, b = (j % 4) * .25f;
       V g = glow[m];
-      if (i < 716 && j < 1276)
+      if (i < W-4 && j < H-4)
         g = (g * (1 - a) + glow[m + 1] * a) * (1 - b) +
-            (glow[m + 180] * (1 - a) + glow[m + 181] * a) * b;
+            (glow[m + (W/4)] * (1 - a) + glow[m + (W/4+1)] * a) * b;
       V c = im[k] + g;
       out[k * 3] = tone(c.x);
       out[k * 3 + 1] = tone(c.y);
@@ -257,13 +258,14 @@ int main(int argc, char **argv) {
     srand(seed);
     if (boardFirst && sec < 3) {
       macro = 0;
-      t = 1.55f * sec - sec * sec * .21666667f;
+      t = 0.1f * sec * sec * sec;  // Match time 0.9 and speed 0.9 at 3 s.
     }
     F drop = sm((t - 3.12f) / .48f), intro = 1 - sm(t / 1.08f),
       end = sm((t - 6.24f) / .56f);
     F shock = exp(-abs(t - 3.6f) * 10), burst = exp(-abs(t - 5.03f) * 8);
     zoom = 1360 + 390 * intro + 180 * sm(t / 3) - 285 * sm((t - 3.6f) * 2) +
            370 * sm((t - 4.5f) * 1.4f) + 130 * shock;
+    zoom *= 1.5f;
     tilt =
         -.88f + .32f * sm(t / 3.6f) + .21f * intro - .31f * sm((t - 4) * .8f);
     roll = -.31f * intro + .09f * sin(t * 1.8f) + .026f * sin(80 * t) * shock +
@@ -273,7 +275,7 @@ int main(int argc, char **argv) {
       for (int i = 0; i < W; i++) {
         int k = j * W + i;
         depth[k] = 100;
-        F x = (i - 360) / 360.f, y = (j - 640) / 640.f;
+        F x = (i - W/2) / (W*.5f), y = (j - H/2) / (H*.5f);
         F neb = sq(sin(x * 3 + y * 5 + t * .36f + .52f * sin(y * 13 + x * 4)));
         im[k] =
             V{.004, .002, .014} +
@@ -369,7 +371,7 @@ int main(int argc, char **argv) {
       srand(33);
       for (int m = 0; m < 17500; m++) {
         int x = rand() % 720, y = rand() % 300 + 590;
-        if (!mask[y * 720 + x])
+        if (!mask[(y * 3/2) * W + x * 3/2])
           continue;
         F a = rnd() * 6.283f, v = rnd(), w = rnd();
         F f = 1 - sm((sec - 9.38f - v * .48f) / .99f);
@@ -404,12 +406,12 @@ int main(int argc, char **argv) {
         for (int i = 0; i < W; i++) {
           int k = j * W + i;
           F v = (1 - sm((sec - 12.1f) * 3)) * mask[k] / 255.f *
-                sm((t - 6.44f - i * .0006f) * 3);
+                sm((t - 6.44f - i * .0004f) * 3);
           if (v > 0)
             im[k] =
                 im[k] * (1 - v) +
-                (j > 810 ? cyan : white) *
-                    (v * (1.1f + 3 * sat(1 - abs(i - (t - 7.15f) * 730) / 65)));
+                (j > 1215 ? cyan : white) *
+                    (v * (1.1f + 3 * sat(1 - abs(i / 1.5f - (t - 7.15f) * 730) / 65)));
         }
     }
     for (int k = 0; k < N; k++)
@@ -419,9 +421,9 @@ int main(int argc, char **argv) {
     for (int j = 0; j < H; j++)
       for (int i = 0; i < W; i++) {
         int k = j * W + i;
-        F x = (i - 360) / 360.f, y = (j - 640) / 640.f;
+        F x = (i - W/2) / (W*.5f), y = (j - H/2) / (H*.5f);
         im[k] = im[k] * (1 - .32f * (x * x + y * y)) +
-                gold * (flare * 4 / (1 + sq((j - 640) * .17f) + x * x * 5));
+                gold * (flare * 4 / (1 + sq((j - H/2) * .17f) + x * x * 5));
       }
     post();
   }

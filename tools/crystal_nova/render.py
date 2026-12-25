@@ -20,14 +20,14 @@ def demo(work):
             (rng.randrange(70, 256), rng.randrange(25, 180), 20),
         )
     (work / "tex").write_bytes(tile.tobytes())
-    logo = Image.new("L", (720, 1280))
+    logo = Image.new("L", (1080, 1920))
     d = ImageDraw.Draw(logo)
     for title, y, size in [
-        ("FuseBlock", 690, 104),
-        ("V E L T R O   G A M E S", 850, 24),
+        ("FuseBlock", 1035, 156),
+        ("V E L T R O   G A M E S", 1275, 36),
     ]:
         d.text(
-            (360, y), title, 255, font=ImageFont.load_default(size=size), anchor="mm"
+            (540, y), title, 255, font=ImageFont.load_default(size=size), anchor="mm"
         )
     (work / "mask").write_bytes(logo.tobytes())
 
@@ -66,8 +66,13 @@ def main():
         if a.demo:
             demo(work)
         else:
-            for file, size in [("tex", 640 * 640 * 3), ("mask", 720 * 1280)]:
+            for file, size in [("tex", 640 * 640 * 3), ("mask", 1080 * 1920)]:
                 src = a.assets / file
+                if file == "mask" and src.is_file() and src.stat().st_size == 720 * 1280:
+                    from PIL import Image
+                    old = Image.frombytes("L", (720, 1280), src.read_bytes())
+                    (work / file).write_bytes(old.resize((1080, 1920)).tobytes())
+                    continue
                 if not src.is_file() or src.stat().st_size != size:
                     p.error(
                         f"Expected {size} bytes in {src}. Extract the asset pack or use --demo."
@@ -83,7 +88,7 @@ def main():
             "-pix_fmt",
             "rgb24",
             "-s",
-            "720x1280",
+            "1080x1920",
             "-r",
             "30",
             "-i",
@@ -161,7 +166,7 @@ def main():
             )
         )["streams"]
         v = streams[0]
-        if (v["width"], v["height"]) != (720, 1280):
+        if (v["width"], v["height"]) != (1080, 1920):
             raise SystemExit("Unexpected frame size")
         if not preview:
             if v["nb_frames"] != "390" or abs(float(v["duration"]) - 13) > 0.01:
