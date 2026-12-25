@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://cyfpvntvg4ggw"
+
+[deps]
+
+files=["res://tests/phase8-results/runs.tool.translation", "res://tests/phase8-results/runs.seed.translation", "res://tests/phase8-results/runs.placements.translation", "res://tests/phase8-results/runs.stages.translation", "res://tests/phase8-results/runs.occupied.translation", "res://tests/phase8-results/runs.observations.translation", "res://tests/phase8-results/runs.pressure.translation", "res://tests/phase8-results/runs.smash.translation", "res://tests/phase8-results/runs.bomb.translation", "res://tests/phase8-results/runs.shuffle.translation", "res://tests/phase8-results/runs.coins.translation", "res://tests/phase8-results/runs.final.translation", "res://tests/phase8-results/runs.final.translation", "res://tests/phase8-results/runs.first.translation", "res://tests/phase8-results/runs.stars.translation", "res://tests/phase8-results/runs.timed.translation"]
+
+source_file="res://tests/phase8-results/runs.csv"
+dest_files=["res://tests/phase8-results/runs.tool.translation", "res://tests/phase8-results/runs.seed.translation", "res://tests/phase8-results/runs.placements.translation", "res://tests/phase8-results/runs.stages.translation", "res://tests/phase8-results/runs.occupied.translation", "res://tests/phase8-results/runs.observations.translation", "res://tests/phase8-results/runs.pressure.translation", "res://tests/phase8-results/runs.smash.translation", "res://tests/phase8-results/runs.bomb.translation", "res://tests/phase8-results/runs.shuffle.translation", "res://tests/phase8-results/runs.coins.translation", "res://tests/phase8-results/runs.final.translation", "res://tests/phase8-results/runs.final.translation", "res://tests/phase8-results/runs.first.translation", "res://tests/phase8-results/runs.stars.translation", "res://tests/phase8-results/runs.timed.translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

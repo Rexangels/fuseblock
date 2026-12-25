@@ -9,6 +9,7 @@ const TEX_SIZE: int = 96
 
 var gem_textures: Array[ImageTexture] = []
 var stone_texture: ImageTexture
+var ice_low_texture: ImageTexture
 var ice_overlay_texture: ImageTexture
 var well_texture: ImageTexture
 var board_texture: ImageTexture
@@ -25,6 +26,7 @@ func bake_for_theme(theme: Dictionary, include_symbols: bool = false) -> void:
 		stone_texture = _bake_stone()
 	if ice_overlay_texture == null:
 		ice_overlay_texture = _bake_ice_overlay()
+		ice_low_texture = _bake_frost()
 
 func rebake_gems(theme: Dictionary, include_symbols: bool) -> void:
 	colorblind_symbols = include_symbols
@@ -313,6 +315,61 @@ func _bake_ice_overlay() -> ImageTexture:
 			elif diag2 < 0.07:
 				var band2: float = (1.0 - diag2 / 0.07) * 0.42
 				col = col.lerp(Color(1.0, 1.0, 1.0, minf(0.88, frost_alpha + 0.25)), band2)
+
+			# Crisp frosty rim highlight
+			if -d < 4.5:
+				col = col.lerp(Color(0.95, 0.99, 1.0, 0.92), 0.78)
+
+			# Internal crystalline fracture hairlines
+			var fc1: float = _dist_to_seg(Vector2(dx, dy), Vector2(-28, 14), Vector2(-8, 4))
+			var fc2: float = _dist_to_seg(Vector2(dx, dy), Vector2(26, -16), Vector2(10, -4))
+			if minf(fc1, fc2) < 1.8:
+				col = Color(1.0, 1.0, 1.0, 0.78)
+
+			col.a *= aa
+			img.set_pixel(x, y, col)
+
+	return ImageTexture.create_from_image(img)
+
+func _bake_frost() -> ImageTexture:
+	var img := Image.create(TEX_SIZE, TEX_SIZE, false, Image.FORMAT_RGBA8)
+	var half: float = TEX_SIZE * 0.5
+	var box_half: float = half - 2.5
+	var rad: float = 17.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99123
+
+	var points: Array[Vector2] = []
+	for yy in range(-1,6):
+		for xx in range(-1,6):
+			var id := xx*137+yy*59
+			points.append(Vector2(xx,yy)+Vector2(0.18+0.64*fposmod(sin(id*1.37)*113.5,1.0),0.18+0.64*fposmod(cos(id*3.72)*55.1,1.0)))
+	for y in range(TEX_SIZE):
+		var dy: float = (float(y) + 0.5) - half
+		for x in range(TEX_SIZE):
+			var dx: float = (float(x) + 0.5) - half
+			var d: float = _rounded_box_sdf(dx, dy, box_half, box_half, rad)
+			if d > 1.0:
+				continue
+			var aa: float = clampf(1.0 - (d + 0.5) * 0.7, 0.0, 1.0)
+			var edge: float = clampf(1.0 - (-d / 16.0), 0.0, 1.0) # thick frost near border, clearer crystal center
+			var noise: float = rng.randf_range(-0.05, 0.06)
+
+			# Bake the cellular ice pattern once for phones on Low.
+			var uv := Vector2(x,y) * (4.4/TEX_SIZE)
+			var base := int(uv.x)+1+(int(uv.y)+1)*7
+			var near := 9.0
+			var second := 9.0
+			for j in range(-1,2):
+				for i in range(-1,2):
+					var point := points[base+i+j*7]
+					var dist := point.distance_squared_to(uv)
+					second = minf(second,maxf(near,dist))
+					near = minf(near,dist)
+			var vein := 1.0-smoothstep(0.015,0.095,sqrt(second)-sqrt(near))
+			var frost_alpha := clampf(0.32+edge*edge*0.59+noise+vein*0.56,0.24,0.96)
+			var col := Color(0.46,0.84,1.0).lerp(Color.WHITE,clampf(vein+edge*0.55+sqrt(near)*0.43,0,1))
+			col.a = frost_alpha
 
 			# Crisp frosty rim highlight
 			if -d < 4.5:

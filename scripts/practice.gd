@@ -6,9 +6,9 @@ const NEXT := Rect2(72, 756, 396, 78)
 const SKIP := Rect2(404, 24, 112, 56)
 const GOALS := ["Make a Diamond", "Clear a row", "Trigger a Nova"]
 const INSTRUCTIONS := [
-	"Connect the pair to the matching gem.",
-	"Fill the gap to set off the Diamond.",
-	"Connect the matching pair to the Star.",
+	"Join 3 of one color to fuse them.",
+	"Fill a row to clear it and fire the Diamond.",
+	"Match the Star to clear its color.",
 ]
 const WINS := ["Three gems became a Diamond!", "The Diamond cleared its neighbors!", "The Star cleared every matching gem!"]
 var index := 0
@@ -79,6 +79,8 @@ func drop(game, pos: Vector2) -> void:
 	if SOURCE.has_point(pos):
 		return
 	if not target_box(game).grow(20).has_point(pos):
+		if not wrong:
+			game._track7("lesson_miss",{"lesson":index+1})
 		wrong = true
 		return
 	var placed: Array[Vector2i] = []
@@ -86,6 +88,7 @@ func drop(game, pos: Vector2) -> void:
 		placed.append(target + c)
 	result = game._evaluate_move(placed, color, true, board)
 	solved = true
+	game._track7("lesson_solved",{"lesson":index+1,"needed_help":int(wrong)})
 	selected = false
 	if index == 0:
 		game.sfx.fuse(2)
@@ -111,7 +114,8 @@ func draw(game) -> void:
 		for p in result.cleared_cells:
 			game._draw_star(game._cell_center(p.x, p.y), 12, 4, 4, 0, mint)
 		game._draw_text_centered(Vector2(270, 718), WINS[index], 19, mint)
-		game._ui_button(NEXT, "Next lesson" if index < 2 else ("Play Classic" if auto_start else "Finish"), 24, true)
+		game._draw_text_centered(Vector2(270,889),["Each stage has a different goal.","Fill the goal bar to unlock the next stage.","Tap your goal to check progress."][index],17,mint)
+		game._ui_button(NEXT, "Next lesson" if index < 2 else ("Stage 1   •   Fuse 3 groups" if auto_start else "Finish"), 24, true)
 		return
 	var dest := target_box(game)
 	for c in cells:

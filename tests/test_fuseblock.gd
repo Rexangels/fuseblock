@@ -887,6 +887,8 @@ func _test_phase_three(main) -> void:
 	assert_eq(main.score, saved_score, "Practice has no score side effects")
 	main._on_press(main.practice.NEXT.get_center())
 	assert_true(main.state == main.State.PLAYING and main.tutorial_done and not main.first_move_guide, "Practice opens Classic without a repeated guide")
+	assert_eq(main.panel7,"brief","Campaign opens on objective card")
+	main._on_press(main.Lab.CLOSE.get_center())
 	var grid: Array = main._serialize_grid()
 	var tray: Array = main._serialize_tray()
 	main._on_press(main.BTN_PAUSE_RECT.get_center() - Vector2(0, main._hud_lift()))
@@ -908,6 +910,7 @@ func _test_phase_three(main) -> void:
 	main._on_press(main.BTN_RESUME_RECT.get_center())
 	main._on_press(main.BTN_PLAY_RECT.get_center())
 	assert_true(main.state == main.State.PLAYING and main._serialize_grid() == grid, "Settings and Continue keep Classic progress")
+	main._on_press(main.Lab.CLOSE.get_center())
 	var safe := Rect2(16, 72, 508, 840)
 	main._fit_safe_area(safe)
 	for local in [Vector2.ZERO, Vector2(539,959), main._cell_center(0, 0), main._slot_rect(3).get_center()]:

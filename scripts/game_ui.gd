@@ -57,12 +57,15 @@ static func home(g) -> void:
 	g._draw_text_centered(Vector2(270, 317), "PERSONAL BEST", 15, SUB)
 	g._draw_ui_icon("crown", Vector2(270 - minf(148, g.font_bold.get_string_size(number(g.best_score), 1, -1, 40).x * 0.5 + 30), 359), 40)
 	fit(g, Vector2(270, 358), number(g.best_score), 40, 204, GOLD)
-	g._ui_button(g.Lab.MAP,"Stages",17)
+	g._ui_button(g.Lab.MAP,"Worlds",17)
+	g._ui_button(g.Lab.ENDLESS,"Endless",16)
+	if g.has_endless:
+		g.draw_circle(g.Lab.ENDLESS.position+Vector2(111,13),4,MINT)
 	var play: Rect2 = g.BTN_PLAY_RECT
 	g._ui_button(play, "", 26, true)
 	g.draw_colored_polygon(PackedVector2Array([Vector2(77, 438), Vector2(77, 469), Vector2(103, 453)]), Color("103C42"))
-	g._draw_text_left(Vector2(125, 453), "Continue" if g.has_saved_run else "Play Classic", 29, Color("10313E"))
-	var detail := "Stage %d" % g.saved_run_stage if g.has_saved_run else ("Start a new run" if g.tutorial_done else "Learn with three quick moves")
+	g._draw_text_left(Vector2(125, 453), "Continue" if g.has_saved_run else "Campaign", 29, Color("10313E"))
+	var detail := "%s   •   Stage %d" % [g._world_name(g.saved_run_stage),g.saved_run_stage] if g.has_saved_run else ("Stage 1   •   Emerald Valley" if g.tutorial_done else "Learn with three quick moves")
 	g._draw_text_left(Vector2(126, 479), detail, 16, Color("155451"), false)
 	chevron(g, Vector2(459, 454), Color("135250"))
 	var done: bool = g.daily_completed_date == GameData.get_today_key()
@@ -128,11 +131,17 @@ static func hud(g) -> void:
 		if g.fever_moves == g.FEVER_LENGTH and g.fever_extensions == 0:
 			detail += " • Wild"
 	fit(g, Vector2(442, 96), detail, 16, 143, GOLD if hot else WHITE)
+	if g.endless:
+		g._draw_box(g.GOAL_CARD_FULL_RECT,INK,18,EDGE,1)
+		fit(g,Vector2(118,146),"ENDLESS",20,151,MINT)
+		fit(g,Vector2(351,146),"No limit   •   %d moves"%g.run_turns,18,276,WHITE)
+		return
 	var finished: bool = g.motion.finish_time > 0 and g.state == g.State.STAGE_CLEAR and not g.motion.finished_goal.is_empty()
 	var kind: String = g.motion.finished_goal[0] if finished else g.stage_goal_kind
 	var target: int = g.motion.finished_goal[1] if finished else g.stage_goal_target
 	var amount: int = target if finished else g.stage_goal_prog
-	var bounty: bool = g._is_bounty_unlocked()
+	var limited: bool = not finished and not g.is_daily_mode and g.stage_stats.get("limit",0)>0
+	var bounty: bool = limited or g._is_bounty_unlocked()
 	var goal: Rect2 = g.GOAL_CARD_RECT if bounty else g.GOAL_CARD_FULL_RECT
 	var tint: Color = g._stage_goal_color().lightened(0.22)
 	g._draw_box(goal, INK, 18, EDGE, 1)
@@ -156,6 +165,11 @@ static func hud(g) -> void:
 		g._draw_dyn_box(Rect2(125, 155, maxf(9, w * progress), 9), tint, 5)
 	if bounty:
 		g._draw_box(g.BOUNTY_CARD_RECT, INK, 18, EDGE, 1)
+		if limited:
+			var left: int = g._left()
+			fit(g,Vector2(452,134),"MOVES LEFT",13,109,SUB)
+			fit(g,Vector2(452,155),str(left),22,105,Color("FF8A79") if left<=4 else GOLD)
+			return
 		g._draw_tile(Rect2(399, 128, 36, 36), g.bounty_color, 1)
 		g._draw_text_centered(Vector2(474, 135), "BOUNTY", 12, SUB)
 		g._draw_text_centered(Vector2(474, 155), "x2", 21, GOLD)
@@ -194,10 +208,15 @@ static func controls(g) -> void:
 	else:
 		if undo:
 			g._ui_button(g.BTN_UNDO_RECT, "Undo • Ad", 15)
-		if not g.is_daily_mode and g.stage_goal_kind == "stone" and g.stage_goal_prog == 0:
-			fit(g,Vector2(199 if undo else 270,705),"Clear a line or tap Bomb to preview",16,338,GOLD)
-		elif not g.is_daily_mode and g.run_turns == 0 and not g.first_move_guide:
-			fit(g,Vector2(199 if undo else 270,705),"Tap the goal to see all 3 stars",16,338,GOLD)
+		if not g.is_daily_mode and not g.first_move_guide:
+			var coaching: String = g._coach()
+			if g.tip_timer>0 and g.stage>1 and g._hud_lift()==0 and not g._line_lesson() and g._boss_left()==0 and not g.endless and g.stage!=6 and not (g.stage_stats.get("limit",0) and g._left()<=4):
+				coaching = g.tip_text
+			if g.stage>=3 and not g.endless and not g._line_lesson() and not g._lesson_bomb() and g._boss_left()==0 and not (g.stage_stats.get("limit",0) and g._left()<=4):
+				fit(g,Vector2(157 if undo else 214,705),coaching,15,256 if undo else 368,GOLD)
+				fit(g,Vector2(337 if undo else 457,705),"%d/15 +5"%g.fuse_charge,13,83,MINT)
+			else:
+				fit(g,Vector2(199 if undo else 270,705),coaching,16,338 if undo else 478,GOLD)
 		elif g.is_daily_mode and g.growth.target_date == GameData.get_today_key() and g.growth.target >= 0:
 			fit(g,Vector2(199 if undo else 270,705),"Score to beat   "+number(g.growth.target),17,335,GOLD)
 		elif g.tip_timer > 0 and g._hud_lift() == 0 and not g.first_move_guide:
@@ -221,7 +240,10 @@ static func controls(g) -> void:
 		g._draw_box(r, PANEL if not active else Color("394568"), 18, tint if active or (stuck and count > 0) else EDGE, 2 if active else 1)
 		g._draw_ui_icon(["smash","bomb","shuffle"][i], r.get_center() - Vector2(53,0), 35)
 		g._draw_text_centered(r.get_center() + Vector2(5,0), "Cancel" if active else ["Smash","Bomb","Shuffle"][i], 16, WHITE)
-		g._draw_count_badge(r.get_center() + Vector2(57,0), count, tint)
+		if i==1 and g._lesson_bomb():
+			fit(g,r.get_center()+Vector2(53,0),"Free",13,38,MINT)
+		else:
+			g._draw_count_badge(r.get_center() + Vector2(57,0), count, tint)
 
 static func panel(g, rect: Rect2, decorate := true) -> void:
 	g._draw_modal_scrim()
@@ -286,7 +308,7 @@ static func results(g, win: bool) -> void:
 		fit(g, Vector2(270,387), prize, 18, 388, GOLD)
 		g._draw_box(Rect2(82,415,376,84), PANEL, 19)
 		fit(g, Vector2(270,440), g.last_stage_reward_text, 16, 354, LILAC)
-		var upcoming: String = "Next up   •   " + g._stage_goal_banner_verb()
+		var upcoming: String = ("%s   •   "%g._world_name(g.stage)) + g._stage_goal_banner_verb()
 		if daily:
 			upcoming = "%d-day streak   •   %d freezes" % [g.daily_streak,g.streak_freezes]
 		fit(g, Vector2(270,472), upcoming, 18, 352)
@@ -297,7 +319,7 @@ static func results(g, win: bool) -> void:
 			g._draw_text_centered(g.BTN_DOUBLE_COINS_RECT.get_center(), "Coins doubled" if coins > 0 else "Reward already claimed", 17, GOLD)
 		g._ui_button(g.BTN_SHARE_CLEAR_RECT, "Challenge friends" if daily else "Share score", 17)
 	else:
-		fit(g, Vector2(270,382), "Stage %d   •   %d moves   •   Best %s" % [g.stage,g.run_turns,number(g.best_score)], 16, 380, SUB)
+		fit(g, Vector2(270,382), ("Endless   •   %d moves"%g.run_turns) if g.endless else "Stage %d   •   %d moves   •   Best %s" % [g.stage,g.run_turns,number(g.best_score)], 16, 380, SUB)
 		for i in range(3):
 			var x := 143 + i * 127
 			g._draw_text_centered(Vector2(x,418), ["Best combo","Fusions","Novas"][i], 14, SUB)

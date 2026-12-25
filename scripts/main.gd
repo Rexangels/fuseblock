@@ -511,7 +511,7 @@ func _load_shader_mat(path: String) -> ShaderMaterial:
 	return null
 
 func _shaders_active_for_board() -> bool:
-	return (state == State.PLAYING or (state in [State.STAGE_CLEAR,State.GAME_OVER] and motion.finish_time > 0)) and not splash_active and (monet == null or not monet.mock_ad_active) and _ice_shader_mat != null
+	return panel7.is_empty() and (state == State.PLAYING or (state in [State.STAGE_CLEAR,State.GAME_OVER] and motion.finish_time > 0)) and not splash_active and (monet == null or not monet.mock_ad_active) and _ice_shader_mat != null
 
 func _sync_backdrop_shader_theme() -> void:
 	if _bg_shader_mat == null or theme.is_empty():
@@ -629,6 +629,7 @@ func _return_to_title(save_current_run: bool = false) -> void:
 			_save_daily_run()
 		else:
 			_save_classic_run()
+	endless = false
 	is_daily_mode = false
 	power_mode = PowerMode.NONE
 	dragging_slot = -1
@@ -688,6 +689,7 @@ func _finish_practice(start_game: bool = true) -> void:
 	state = return_state
 	if play:
 		_start_new_game()
+		_brief()
 
 func _begin_practice(auto_start: bool) -> void:
 	analytics.track("tutorial_start",{"auto":auto_start})
@@ -695,7 +697,12 @@ func _begin_practice(auto_start: bool) -> void:
 	state = State.PRACTICE
 
 func _handle_back_action() -> void:
+	if panel7=="retry":
+		_return_to_title(true)
+		return
 	if not panel7.is_empty():
+		if panel7 == "brief":
+			_track7("stage_begin",{"attempt":stage_stats.get("attempt",1),"limit":stage_stats.get("limit",0)})
 		_reset_choices()
 		return
 	if replaying:
@@ -757,6 +764,7 @@ func _load_save() -> void:
 	bomb_count = int(cfg.get_value("economy", "bomb_count", 2))
 	shuffle_count = int(cfg.get_value("economy", "shuffle_count", 2))
 	theme_id = str(cfg.get_value("economy", "theme_id", "midnight"))
+	has_endless = cfg.get_value("endless","active",false)
 	stage_ratings = cfg.get_value("economy","stage_ratings",{})
 	tried_worlds = cfg.get_value("economy","tried_worlds",[])
 	trial_world = str(cfg.get_value("economy","trial_world",""))
@@ -968,6 +976,9 @@ func _save_profile_only() -> void:
 	SaveManager.save_profile_only(SAVE_PATH, SAVE_TMP_PATH, _build_profile_dict())
 
 func _save_classic_run() -> void:
+	if endless:
+		_save_endless(true)
+		return
 	if replaying:
 		return
 	if is_daily_mode or grid.size() != GRID_SIZE:
@@ -978,6 +989,9 @@ func _save_classic_run() -> void:
 	SaveManager.save_classic_run(SAVE_PATH, SAVE_TMP_PATH, _build_profile_dict(), _build_run_dict())
 
 func _clear_classic_run() -> void:
+	if endless:
+		_save_endless(false)
+		return
 	if replaying:
 		return
 	has_saved_run = false
@@ -1057,6 +1071,7 @@ func _apply_loaded_run_section(cfg: ConfigFile, section: String) -> bool:
 	return true
 
 func _resume_saved_run() -> bool:
+	endless = false
 	var cfg: ConfigFile = SaveManager.load_config(SAVE_PATH)
 	if not SaveManager.has_active_classic_run(cfg):
 		return false
@@ -1127,7 +1142,8 @@ func _init_demo_board() -> void:
 	tray = [null, null, null]
 	_refill_tray()
 
-func _start_new_game() -> void:
+func _start_new_game(free_play := false, opening := 1, attempt := 1, bank := 0) -> void:
+	endless = free_play
 	is_daily_mode = false
 	state = State.PLAYING
 	grid = _create_empty_grid()
@@ -1160,7 +1176,10 @@ func _start_new_game() -> void:
 	run_xp = 0
 	_reset_visuals()
 	run_start_ms = Time.get_ticks_msec()
-	_setup_stage(1, false)
+	score = bank
+	display_score = float(bank)
+	if opening == 1:
+		_setup_stage(1, false)
 	display_goal_prog = 0.0
 	dragging_slot = -1
 	drag_valid = false
@@ -1199,6 +1218,16 @@ func _start_new_game() -> void:
 		"can_fit": true,
 		"scale": 0.05,
 	}
+	if opening > 1:
+		_setup_stage(opening,false)
+		stage_stats.attempt = attempt
+		if attempt>1 and stage_goal_kind=="lines":
+			_prepare_first_line()
+		stage_stats.limit += mini(9,(attempt-1)*3)
+		first_move_guide = false
+	if endless:
+		stage_goal_kind = "endless"
+		first_move_guide = false
 	if state == State.PLAYING:
 		_ensure_stage_targets_exist()
 		_update_tray_fit()
@@ -1233,6 +1262,7 @@ func _is_charge_unlocked() -> bool:
 	return is_daily_mode or stage >= 3
 
 func _start_daily_challenge(force_fresh: bool = false) -> void:
+	endless = false
 	if not force_fresh and _resume_saved_daily():
 		return
 	is_daily_mode = true
@@ -1369,6 +1399,106 @@ func _set_cell(x: int, y: int, color: int, tier: int = 1, hazard: int = 0, ice: 
 	grid[y][x] = _make_tile_dict(color, tier, hazard, ice, false, 1.08, 0.93, 0.35)
 
 # Classic mastery is independent of the daily seed and the active save slot.
+# Phase 8. Attempt metadata travels with the board through save, resume and Undo.
+const WORLDS := ["Emerald Valley","Frozen Kingdom","Ember Caverns","Sakura Gardens","Crystal Nova"]
+const WORLD_COLORS := ["63EBC3","76DBFF","FF9468","FF9DC7","C39BFF"]
+var endless := false
+var has_endless := false
+
+func _world_index(s: int) -> int:
+	return mini(4,maxi(0,(s-1)/10))
+
+func _world_name(s: int) -> String:
+	return WORLDS[_world_index(s)]
+
+func _turn_budget(s: int) -> int:
+	if is_daily_mode or endless or s < 5 or stage_goal_kind == "survive":
+		return 0
+	if s == 9:
+		return 32
+	if s % 10 == 0:
+		return 26 + mini(8,s/10*2)
+	if s % 10 in [5,6,8,9] or s >= 12:
+		var allowance: int = {"stone":24,"chain":26,"nova":23,"lines":24,"ice":19,"defuse":20}.get(stage_goal_kind,17)
+		return allowance + mini(10,s/10*2)
+	return 0
+
+func _left() -> int:
+	return maxi(0,int(stage_stats.get("limit",0))-int(stage_stats.get("moves",0)))
+
+func _boss_left() -> int:
+	return maxi(0,int(stage_stats.get("boss",0))-int(stage_stats.get("fusions",0)))
+
+func _brief() -> void:
+	if is_daily_mode or endless or state != State.PLAYING:
+		return
+	stage_intro_timer = 0
+	panel7 = "retry" if stage_stats.get("failed",false) else "brief"
+	_track7("briefing_view",{"limit":stage_stats.get("limit",0),"attempt":stage_stats.get("attempt",1)})
+
+func _retry_stage() -> void:
+	var s := stage
+	var attempt := int(stage_stats.get("attempt",1))+1
+	var bank := int(stage_stats.get("bank",0))
+	var turns := run_turns
+	var xp := run_xp
+	_track7("stage_retry",{"attempt":attempt})
+	_start_new_game(false,s,attempt,bank)
+	run_turns = turns
+	run_xp = xp
+	_save_classic_run()
+	_brief()
+
+func _open_endless() -> void:
+	_reset_visuals()
+	var cfg := SaveManager.load_config(SAVE_PATH)
+	if cfg.get_value("endless","active",false) and _apply_loaded_run_section(cfg,"endless"):
+		endless = true
+		is_daily_mode = false
+		state = State.PLAYING
+		_update_tray_fit()
+	else:
+		_start_new_game(true)
+	panel7 = "freeplay"
+	stage_intro_timer = 0
+	_track7("endless_start",{"turns":run_turns})
+
+func _save_endless(active: bool) -> void:
+	var cfg := SaveManager.load_config(SAVE_PATH)
+	SaveManager.apply_profile_to_cfg(cfg,_build_profile_dict())
+	SaveManager._apply_run_dict(cfg,"endless",_build_run_dict() if active else {"active":false})
+	SaveManager.write_atomic(cfg,SAVE_PATH,SAVE_TMP_PATH)
+	has_endless = active
+
+func _lesson_bomb() -> bool:
+	return stage_goal_kind=="stone" and stage==6 and not is_daily_mode and not replaying and not endless and not stage_stats.get("bomb_demo",false)
+
+func _line_lesson() -> bool:
+	if endless or is_daily_mode or stage_goal_kind!="lines" or not stage_stats.has("lesson") or stage_stats.get("moves",0)>0:
+		return false
+	var a: Array = stage_stats.lesson
+	return tray[a[0]]!=null and tray[a[0]].cells==a[2] and _can_place(grid,a[2],a[1].x,a[1].y)
+
+func _coach() -> String:
+	if stage_goal_kind=="lines" and stage>4 and _left()>4:
+		return "Fill one row at a time. Colors can differ."
+	if _lesson_bomb():
+		return "Free Bomb • Tap Bomb, then preview on stone"
+	if _line_lesson():
+		return "Drag the outlined piece to the gold spaces"
+	if endless:
+		return "Keep space open. Match 3 or fill a line."
+	if _boss_left() > 0:
+		return "Also fuse %d more groups of 3+" % _boss_left()
+	if stage_stats.get("limit",0) and _left() <= 4:
+		if stage_goal_kind in ["ice","stone","defuse"] and smash_count > 0:
+			return "Smash a target without using a move"
+		if shuffle_count > 0:
+			return "Shuffle offers three trays for one use"
+	if stage_goal_kind == "stone" and stage_goal_prog == 0:
+		return "Tap Bomb, then a stone to preview the blast" if bomb_count else "Clear a line through the stone"
+	return _stage_goal_hint()
+
 var stage_ratings := {}
 var stage_stats := {}
 var last_rating := 0
@@ -1387,7 +1517,7 @@ var aimed := Vector2i(-1,-1)
 func _track7(event: String, extra := {}) -> void:
 	if analytics == null or (replaying and event != "stage_rating"):
 		return
-	var info := {"stage":stage, "daily":int(is_daily_mode),"replay":int(replaying)}
+	var info := {"world":_world_index(stage)+1,"endless":int(endless),"stage":stage, "daily":int(is_daily_mode),"replay":int(replaying)}
 	info.merge(extra)
 	analytics.track(event,info)
 
@@ -1395,6 +1525,8 @@ func _star_limit() -> int:
 	return 8 + stage_goal_target * (3 if stage_goal_kind in ["nova","lines","chain","stone"] else 1)
 
 func _mastery_goal() -> String:
+	if stage == 1 or stage_goal_kind == "lines":
+		return "Use no tools"
 	if stage <= 3:
 		return "Fuse twice"
 	if stage % 5 == 0:
@@ -1405,6 +1537,7 @@ func _mastery_goal() -> String:
 
 func _mastered() -> bool:
 	match _mastery_goal():
+		"Use no tools": return stage_stats.get("tools",0)==0
 		"Fuse twice": return stage_stats.get("fusions",0) >= 2
 		"Chain 2+ waves": return stage_stats.get("chain",0) >= 2
 		"Clear 1 line": return stage_stats.get("lines",0) > 0
@@ -1507,12 +1640,21 @@ func _setup_stage(s: int, show_intro: bool) -> void:
 			stage_goal_kind = "nova"
 			stage_goal_target = 1 + int(s / 8)
 	_stage_variant(s)
+	stage_stats = {"limit":_turn_budget(s),"attempt":1,"bank":score}
+	if s % 10 == 0 and not is_daily_mode:
+		stage_stats.boss = mini(8,2+s/10)
+	if s > 10:
+		stage_goal_target = mini(stage_goal_target,{"nova":4,"lines":5,"ice":9,"defuse":7,"fuse":9}.get(stage_goal_kind,18))
 	if show_intro:
 		stage_intro_timer = 1.9
 	# Seed Ice blocks for Ice stages or Challenge Stages!
 	if stage_goal_kind == "ice":
 		_spawn_ice_tiles(mini(12,stage_goal_target + 1))
 		_trigger_tip("ice", "Fuse next to ice to crack it.")
+	if not is_daily_mode and _world_index(s) in [1,4] and stage_goal_kind!="ice" and _free_spaces()>15:
+		_spawn_ice_tiles(2 if s<=20 else 1)
+	if _world_index(s)==3 and stage_stats.limit>0:
+		stage_stats.limit -= 2
 	if is_challenge_stage:
 		var pat: Array = GameData.CHALLENGE_PATTERNS[(int(s / 5) - 1) % GameData.CHALLENGE_PATTERNS.size()]
 		var spawned: int = 0
@@ -1525,6 +1667,8 @@ func _setup_stage(s: int, show_intro: bool) -> void:
 		_prepare_first_line()
 	elif s >= 2:
 		var count: int = 2 if (stage_goal_kind == "defuse" or is_challenge_stage) else 1
+		if not is_daily_mode and _world_index(s) in [2,4]:
+			count += 1
 		var timer_val: int = maxi(5, 9 - int(s / 2))
 		if _tag_random_hazards(count, timer_val, stage_goal_kind == "defuse") > 0:
 			_trigger_tip("hazard", "Clear numbered gems before zero.")
@@ -1538,6 +1682,7 @@ func _prepare_first_line() -> void:
 	# extra gems as possible, preserving every existing tile and tray slot.
 	var best: Array[Vector2i] = []
 	var best_size := GRID_SIZE
+	var slot := -1
 	var column_free: Array[int] = []
 	for x in range(GRID_SIZE):
 		var free := 0
@@ -1546,6 +1691,7 @@ func _prepare_first_line() -> void:
 				free += 1
 		column_free.append(free)
 	for piece in tray:
+		slot += 1
 		if piece == null or not piece["can_fit"]:
 			continue
 		for y in range(GRID_SIZE):
@@ -1564,6 +1710,7 @@ func _prepare_first_line() -> void:
 						gaps.append(Vector2i(col, y + dy))
 					if valid and gaps.size() < best_size:
 						best = gaps
+						stage_stats.lesson = [slot,Vector2i(x,y),piece.cells.duplicate()]
 						best_size = gaps.size()
 						if best_size == 0:
 							return
@@ -1601,9 +1748,7 @@ func _spawn_ice_tiles(needed: int) -> void:
 
 func _stage_goal_title() -> String:
 	match stage_goal_kind:
-		"stone": return "STONE"
-		"survive": return "SURVIVE"
-		"chain": return "CHAINS"
+		"stone","survive","chain": return "%s  %d / %d" % [stage_goal_kind.to_upper(),stage_goal_prog,stage_goal_target]
 		"fuse": return "FUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
 		"defuse": return "DEFUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
 		"ice": return "CRACK ICE  %d / %d" % [stage_goal_prog, stage_goal_target]
@@ -1616,11 +1761,11 @@ func _stage_goal_hint() -> String:
 		"stone": return "Break stone with lines, blasts or Smash"
 		"survive": return "Keep playing to finish the countdown"
 		"chain": return "Link special gems in one reaction"
-		"fuse": return "Connect 3 or more matching gems"
+		"fuse": return "Join 3 of one color. Each group counts once."
 		"defuse": return "Clear or fuse tiles with # timers"
 		"ice": return "Fuse next to Ice or clear its line!"
 		"lines": return "Complete full rows or columns"
-		"nova": return "Feed a T3 Star or clear it in a line"
+		"nova": return "Match a Star with its color or clear its line"
 	return ""
 
 func _stage_goal_banner_verb() -> String:
@@ -1725,7 +1870,7 @@ func _advance_stage_progress(kind: String, amount: int, origin_pos: Vector2 = Ve
 	for i in range(mini(amount, 3)):
 		_spawn_goal_orb(src + Vector2(motion.rng.randf_range(-18, 18), motion.rng.randf_range(-12, 12)))
 	_spawn_float_text(Vector2(GOAL_CARD_RECT.position.x + 305.0, GOAL_CARD_RECT.position.y + 10.0 - _hud_lift()), "+%d GOAL" % amount, _stage_goal_color(), 16)
-	if stage_goal_prog >= stage_goal_target:
+	if stage_goal_prog >= stage_goal_target and _boss_left()==0:
 		_complete_stage()
 
 func _complete_stage() -> void:
@@ -2457,6 +2602,8 @@ func _clear_visual(chain: Reaction, pos: Vector2i, color: int, tier: int, lead: 
 		motion.later(delay+0.055,_spawn_burst.bind(cp,Color("7F89A8") if stone else _theme_color(color),7+tier*3))
 
 func _commit_move(slot: int, anchor: Vector2i) -> void:
+	if stage_stats.get("failed",false):
+		return
 	_capture_undo_snapshot()
 	var piece: Dictionary = tray[slot]
 	var placed_cells: Array[Vector2i] = []
@@ -2656,6 +2803,9 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 		_advance_stage_progress("lines", lines_count, center_pos)
 	if nova_sources.size() > 0:
 		_advance_stage_progress("nova", nova_sources.size(), center_pos)
+	# A boss can lose its last shield after its Novas are already done.
+	if state == State.PLAYING and stage_stats.has("boss") and stage_goal_prog >= stage_goal_target and not _boss_left():
+		_complete_stage()
 
 	if state == State.PLAYING:
 		_ensure_stage_targets_exist()
@@ -2785,7 +2935,7 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 	if power_mode == PowerMode.NONE or not _in_bounds(gx, gy):
 		return
 	var is_bomb: bool = (power_mode == PowerMode.BOMB)
-	if is_bomb and bomb_count <= 0:
+	if is_bomb and bomb_count <= 0 and not _lesson_bomb():
 		return
 	if not is_bomb and (smash_count <= 0 or grid[gy][gx] == null):
 		return
@@ -2803,7 +2953,11 @@ func _use_powerup_at(gx: int, gy: int) -> void:
 			sfx.invalid()
 			return
 		_capture_undo_snapshot()
-		bomb_count -= 1
+		if _lesson_bomb():
+			stage_stats.bomb_demo = true
+			_track7("practice_bomb",{"attempt":stage_stats.get("attempt",1)})
+		else:
+			bomb_count -= 1
 		sfx.zap()
 		_spawn_bomb_blast(_cell_center(gx, gy), false)
 		board_flash_col = Color("FFB35C")
@@ -2971,6 +3125,7 @@ func _start_replay(s: int) -> void:
 		_setup_stage(s,true)
 		_update_tray_fit()
 		_ensure_playable_deal()
+	_brief()
 	_trigger_tip("replay","Tap Exit replay or Back to leave")
 
 func _end_replay(win: bool) -> void:
@@ -2981,14 +3136,17 @@ func _end_replay(win: bool) -> void:
 	replaying = false
 	_return_to_title(false)
 	_save_profile_only()
-	motion.notify_reward("Replay   •   %d / 3 stars"%last_rating if win else "Replay ended","Classic run preserved")
+	motion.notify_reward("Replay   •   %d / 3 stars"%last_rating if win else "Replay ended","Campaign preserved")
 
 func _lab_press(pos: Vector2) -> bool:
 	if not panel7.is_empty():
 		Lab.press(self,pos)
 		return true
+	if state == State.TITLE and Lab.ENDLESS.has_point(pos):
+		_open_endless()
+		return true
 	if state == State.TITLE and Lab.MAP.has_point(pos):
-		map_page = maxi(0,(best_stage-2)/12)
+		map_page = maxi(0,(best_stage-1)/10)
 		panel7 = "map"
 		return true
 	if state != State.PLAYING:
@@ -3002,7 +3160,8 @@ func _lab_press(pos: Vector2) -> bool:
 	if not is_daily_mode and (GOAL_CARD_RECT if _is_bounty_unlocked() else GOAL_CARD_FULL_RECT).has_point(pos+Vector2(0,_hud_lift())):
 		dragging_slot = -1
 		power_mode = PowerMode.NONE
-		panel7 = "goals"
+		panel7 = "freeplay" if endless else "goals"
+		_track7("goal_open")
 		return true
 	if power_mode != PowerMode.NONE:
 		var cell := _screen_to_cell(pos)
@@ -3094,7 +3253,7 @@ func _record_first_nova_if_needed() -> void:
 		analytics.track("first_nova_fired", {
 			"elapsed_sec": snappedf(elapsed_sec, 0.01),
 			"moves_taken": run_turns,
-			"mode": "daily" if is_daily_mode else "classic",
+			"mode": "daily" if is_daily_mode else ("endless" if endless else "classic"),
 		})
 
 func _compute_board_metrics() -> Dictionary:
@@ -3279,7 +3438,7 @@ func _show_shop_toast(msg: String) -> void:
 	shop_toast_timer = 2.2
 
 func _has_any_powerup() -> bool:
-	return smash_count > 0 or bomb_count > 0 or (shuffle_count > 0 and _can_piece_fit_anywhere(grid, [Vector2i.ZERO]))
+	return _lesson_bomb() or smash_count > 0 or bomb_count > 0 or (shuffle_count > 0 and _can_piece_fit_anywhere(grid, [Vector2i.ZERO]))
 
 func _add_score(amount: int, pos: Vector2) -> void:
 	score += amount
@@ -3298,6 +3457,17 @@ func _has_any_playable_move() -> bool:
 
 func _check_game_over() -> void:
 	if state != State.PLAYING:
+		return
+	if not is_daily_mode and not endless and stage_stats.get("limit",0)>0 and _left()==0:
+		if replaying:
+			_end_replay(false)
+			return
+		if not stage_stats.get("failed",false):
+			_track7("stage_out_of_moves",{"attempt":stage_stats.attempt,"progress":stage_goal_prog,"target":stage_goal_target,"missing_fusions":_boss_left()})
+		stage_stats.failed = true
+		panel7 = "retry"
+		power_mode = PowerMode.NONE
+		dragging_slot = -1
 		return
 	if _has_any_playable_move():
 		return
@@ -3318,7 +3488,7 @@ func _check_game_over() -> void:
 	if analytics != null:
 		analytics.track("game_over", { "stage": stage, "score": score, "daily": 1 if is_daily_mode else 0 })
 		analytics.track("run_end", {
-			"mode": "daily" if is_daily_mode else "classic",
+			"mode": "daily" if is_daily_mode else ("endless" if endless else "classic"),
 			"stage": stage,
 			"score": score,
 			"turns": run_turns,
@@ -3579,8 +3749,8 @@ func _on_press(pos: Vector2) -> void:
 			if kind == "restart_daily":
 				_start_daily_challenge(true)
 			else:
-				_start_new_game()
-				stage_intro_timer = 1.9
+				_start_new_game(endless)
+				_brief()
 		return
 
 	if state == State.PRACTICE:
@@ -3617,13 +3787,14 @@ func _on_press(pos: Vector2) -> void:
 			return
 		if BTN_PLAY_RECT.has_point(pos):
 			if has_saved_run and _resume_saved_run():
+				_brief()
 				return
 			if not tutorial_done:
 				return_state = State.TITLE
 				_begin_practice(true)
 				return
 			_start_new_game()
-			stage_intro_timer = 1.9
+			_brief()
 		elif BTN_DAILY_RECT.has_point(pos):
 			_start_daily_challenge(false)
 		elif has_saved_run and BTN_NEW_FROM_TITLE_RECT.has_point(pos):
@@ -3655,6 +3826,7 @@ func _on_press(pos: Vector2) -> void:
 				_update_tray_fit()
 				_ensure_playable_deal()
 				_check_game_over()
+				_brief()
 		return
 
 	if state == State.GAME_OVER:
@@ -3669,8 +3841,8 @@ func _on_press(pos: Vector2) -> void:
 			if is_daily_mode:
 				_start_daily_challenge(true)
 			else:
-				_start_new_game()
-				stage_intro_timer = 1.9
+				_start_new_game(endless)
+				_brief()
 			return
 		if BTN_GAMEOVER_MENU_RECT.has_point(pos):
 			_return_to_title(false)
@@ -3810,7 +3982,7 @@ func _on_press(pos: Vector2) -> void:
 		return
 
 	if BTN_BOMB_RECT.has_point(pos):
-		if bomb_count > 0:
+		if bomb_count > 0 or _lesson_bomb():
 			power_mode = PowerMode.NONE if power_mode == PowerMode.BOMB else PowerMode.BOMB
 			dragging_slot = -1
 			sfx.pickup()
@@ -4592,7 +4764,7 @@ func _draw_tile(rect: Rect2, color_idx: int, tier: int, alpha: float = 1.0, flas
 	# Realistic Frosted Ice Crystal Overlay (handled by GPU Voronoi Ice Shader during active gameplay; baked fallback behind modals/How-To!)
 	if ice and alpha > 0.8 and (motion.quality == 0 or not _shaders_active_for_board()):
 		if gem_art != null and gem_art.ice_overlay_texture != null:
-			draw_texture_rect(gem_art.ice_overlay_texture, r, false)
+			draw_texture_rect(gem_art.ice_low_texture, r, false)
 		var glint_t: float = fmod(time_elapsed * 1.4 + rect.position.x * 0.02 + rect.position.y * 0.015, 3.0)
 		if glint_t < 0.55:
 			var gs: float = sin((glint_t / 0.55) * PI) * 5.5
@@ -4681,6 +4853,13 @@ func _draw() -> void:
 		draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
 		_draw_charge_bar()
 		_draw_tray()
+		if state==State.PLAYING and _line_lesson() and power_mode==PowerMode.NONE:
+			var guide: Array = stage_stats.lesson
+			if dragging_slot<0:
+				_draw_box(_slot_rect(guide[0]).grow(-2),Color.TRANSPARENT,14,Color("FFDC72"),3)
+			for c in guide[2]:
+				var pos: Vector2i = c + guide[1]
+				_draw_box(_cell_rect(pos.x,pos.y).grow(-4),Color(1,0.8,0.2,0.18),10,Color("FFDC72"),3)
 		_draw_goal_orbs()
 		if state == State.PLAYING:
 			motion.reward_overlay(self)
@@ -4759,6 +4938,8 @@ func _draw_hud() -> void:
 	draw_set_transform(layout_offset, 0.0, Vector2.ONE * layout_scale)
 	if lift > 0:
 		var hint := tip_text if tip_timer > 0.0 else _stage_goal_hint()
+		if not is_daily_mode and not endless and tip_timer<=0:
+			hint = "%s   •   %d / 3 best stars"%[_world_name(stage),stage_ratings.get(stage,0)]
 		if motion.finish_time > 0:
 			hint = ""
 		Ui.fit(self, Vector2(270, 157), hint, 18, 478, Ui.GOLD if tip_timer > 0.0 else Ui.SUB)
@@ -4780,7 +4961,10 @@ func _draw_board() -> void:
 		var pf: float = 0.5 + 0.5 * sin(time_elapsed * 7.0)
 		_draw_dyn_box(BOARD_FRAME_RECT, theme["frame_bg"], 22, Color("FFD86B").lerp(Color("FF6BA9"), pf), 4)
 	else:
-		_draw_box(BOARD_FRAME_RECT, theme["frame_bg"], 22, theme["frame_border"].lightened(0.18), 3)
+		var rim: Color = theme["frame_border"].lightened(0.18)
+		if not is_daily_mode and not endless:
+			rim = rim.lerp(Color(WORLD_COLORS[_world_index(stage)]),0.38)
+		_draw_box(BOARD_FRAME_RECT, theme["frame_bg"], 22, rim, 3)
 
 	for em in fever_embers:
 		var ec: Color = em["col"]
@@ -5429,7 +5613,7 @@ func _draw_shop_overlay() -> void:
 			_draw_text_shadow(b3.get_center() + Vector2(0, -1.5), "+3  •  %d C" % REFILL_PACK3_COST, 15, Color("FFF4C2") if can3 else Color("7782A6"), true, 1.0)
 
 		_draw_text_left(Vector2(56, 512), "Worlds", 19, Color.WHITE)
-		Ui.fit(self,Vector2(318,506),"Trial • %d Classic clears left"%trial_left if trial_left else "Tap a world to preview or try",15,312,Ui.MINT)
+		Ui.fit(self,Vector2(318,506),"Trial • %d Campaign clears left"%trial_left if trial_left else "Tap a world to preview or try",15,312,Ui.MINT)
 		for i in range(GameData.THEMES.size()):
 			var t: Dictionary = GameData.THEMES[i]
 			var tr: Rect2 = _shop_theme_rect(i)
@@ -5505,7 +5689,7 @@ func _draw_confirm_reset_overlay() -> void:
 	_draw_box(Rect2(64, 304, 412, 314), Color(0.10, 0.12, 0.21, 0.99), 28, Color("FFB02E"), 2)
 	var is_daily_rst: bool = (pending_reset_kind == "restart_daily")
 	var hdr: String = "RESTART DAILY?" if is_daily_rst else ("START NEW RUN?" if pending_reset_kind == "new_classic" else "RESTART RUN?")
-	var sub: String = "Today's Daily puzzle will restart from move 1." if is_daily_rst else ("Current Stage %d progress will be wiped." % (saved_run_stage if pending_reset_kind == "new_classic" else stage))
+	var sub: String = "Your Endless board will restart. Campaign is safe." if endless else "Today's Daily puzzle will restart from move 1." if is_daily_rst else ("Current Stage %d progress will be wiped." % (saved_run_stage if pending_reset_kind == "new_classic" else stage))
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 368), hdr, 26, Color("FFE68A"))
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 414), sub, 14, Color("C2CEEE"), false)
 	_draw_text_centered(Vector2(VIEW_W * 0.5, 440), "Your coins, themes & power-ups stay safe.", 13, Color("93A3CE"), false)
