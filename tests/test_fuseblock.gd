@@ -505,6 +505,18 @@ func _run_tests(main: Node) -> void:
 	assert_eq(ls_miss["login_streak"], 1, "missed login days reset login_streak to Day 1")
 	assert_eq(ls_miss["was_reset"], true, "missed login sets was_reset=true")
 
+	# First move teaches the fuse goal and confirms the result in plain language.
+	main._start_new_game()
+	assert_eq(main._stage_goal_title(), "FUSE GEMS  0 / 3", "new run goal names the action and progress")
+	assert_eq(main._stage_goal_hint(), "Join 3+ gems of the same color", "new run goal explains how to fuse")
+	assert_eq(main.first_move_guide, true, "starter piece is guided to the matching pair")
+	main._commit_move(0, main.guide_anchor)
+	assert_eq(main.first_move_guide, false, "guided placement ends the move guide")
+	assert_true(main.total_fuses > 0, "guided first move creates a fuse")
+	assert_true(main.tip_text.contains("DIAMOND"), "first fuse explains its Diamond payoff")
+	main.stage_goal_kind = "lines"
+	assert_eq(main._stage_goal_hint(), "Fill a row or column to clear it", "line goal explains its next action")
+
 	# 1 Undo per run via rewarded ad
 	main._start_new_game()
 	var pre_score: int = main.score
