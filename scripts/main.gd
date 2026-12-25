@@ -1286,26 +1286,26 @@ func _spawn_ice_tiles(needed: int) -> void:
 
 func _stage_goal_title() -> String:
 	match stage_goal_kind:
-		"fuse": return "FUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
-		"defuse": return "DEFUSE  %d / %d" % [stage_goal_prog, stage_goal_target]
-		"ice": return "CRACK ICE  %d / %d" % [stage_goal_prog, stage_goal_target]
-		"lines": return "LINES  %d / %d" % [stage_goal_prog, stage_goal_target]
-		"nova": return "NOVA  %d / %d" % [stage_goal_prog, stage_goal_target]
+		"fuse": return "FUSE GEMS  %d / %d" % [stage_goal_prog, stage_goal_target]
+		"defuse": return "CLEAR TIMERS  %d / %d" % [stage_goal_prog, stage_goal_target]
+		"ice": return "BREAK ICE  %d / %d" % [stage_goal_prog, stage_goal_target]
+		"lines": return "CLEAR LINES  %d / %d" % [stage_goal_prog, stage_goal_target]
+		"nova": return "MAKE NOVAS  %d / %d" % [stage_goal_prog, stage_goal_target]
 	return "FUSE"
 
 func _stage_goal_hint() -> String:
 	match stage_goal_kind:
-		"fuse": return "Match 3+ tiles of the same color"
-		"defuse": return "Clear or fuse tiles with # timers"
-		"ice": return "Fuse next to Ice or clear its line!"
-		"lines": return "Complete full rows or columns"
-		"nova": return "Feed a T3 Star or clear it in a line"
+		"fuse": return "Join 3+ gems of the same color"
+		"defuse": return "Clear timer gems before they turn to stone"
+		"ice": return "Fuse beside ice or clear its line"
+		"lines": return "Fill a row or column to clear it"
+		"nova": return "Feed a Prism Star or clear its line"
 	return ""
 
 func _stage_goal_banner_verb() -> String:
 	match stage_goal_kind:
-		"fuse": return "FUSE %d CLUSTERS" % stage_goal_target
-		"defuse": return "DEFUSE %d TIMERS" % stage_goal_target
+		"fuse": return "MAKE %d COLOR FUSES" % stage_goal_target
+		"defuse": return "CLEAR %d TIMER GEMS" % stage_goal_target
 		"ice": return "CRACK %d ICE GEMS" % stage_goal_target
 		"lines": return "CLEAR %d LINES" % stage_goal_target
 		"nova": return "TRIGGER %d NOVA%s" % [stage_goal_target, "" if stage_goal_target == 1 else "S"]
@@ -1999,17 +1999,18 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 			elif bool(f.get("mega", false)):
 				sfx.fuse(3)
 				_spawn_float_text(anc_pos + Vector2(0, -16), "MEGA 5+ -> T3!", Color("FFE68A"), 24)
-				_trigger_tip("t3", "T3 STAR! Feed or clear this Star in a line for a COLOR NOVA!")
+				_trigger_tip("t3", "PRISM STAR! Feed it or clear its line for a color Nova.")
 			elif chain_idx >= 2:
 				sfx.fuse(int(f["new_tier"]))
 				_spawn_float_text(anc_pos + Vector2(0, -14), "CHAIN x%d!" % chain_idx, Color("FFE48A"), 24)
 			else:
 				sfx.fuse(int(f["new_tier"]))
-				_spawn_float_text(anc_pos + Vector2(0, -12), "FUSE T%d!" % int(f["new_tier"]), f_col.lightened(0.35), 21)
+				var gem_name: String = "DIAMOND FORMED!" if int(f["new_tier"]) == 2 else "PRISM STAR!"
+				_spawn_float_text(anc_pos + Vector2(0, -12), gem_name, f_col.lightened(0.35), 21)
 				if int(f["new_tier"]) == 2:
-					_trigger_tip("t2", "T2 DIAMOND! Clear it in a row or column for a 3x3 BLAST!")
+					_trigger_tip("t2", "DIAMOND! Clear its row or column for a 3x3 blast.")
 				elif int(f["new_tier"]) >= 3:
-					_trigger_tip("t3", "T3 STAR! Feed or clear this Star in a line for a COLOR NOVA!")
+					_trigger_tip("t3", "PRISM STAR! Feed it or clear its line for a color Nova.")
 		shake_mag = maxf(shake_mag, 4.0 + float(fuses.size()) * 1.8)
 
 	if cleared_info.size() > 0:
@@ -2123,6 +2124,8 @@ func _commit_move(slot: int, anchor: Vector2i) -> void:
 		if _tag_random_hazards(1, maxi(5, 8 - int(stage / 3))) > 0:
 			_spawn_float_text(Vector2(VIEW_W * 0.5, 110.0), "HAZARD ADDED!", Color("FF8C6B"), 15)
 
+	if run_turns == 1 and fuses.is_empty() and not is_daily_mode:
+		_trigger_tip("first_move", "Try joining 3 matching gems to make a Diamond!")
 	if fuses.size() > 0:
 		_advance_stage_progress("fuse", fuses.size(), center_pos)
 	if defused_now > 0:
@@ -3909,9 +3912,6 @@ func _draw_hud() -> void:
 			_draw_text_shadow(pr.get_center() + Vector2(8.0, 0.0), lbl, 13, pill_col, true, 1.5)
 		else:
 			_draw_text_shadow(pr.get_center(), lbl, 13, pill_col, true, 1.5)
-	elif state == State.PLAYING:
-		var mult_hint: String = "DRAG A BLOCK UP TO START" if first_move_guide else "Fuse + Clear = SUPERFUSE!"
-		_draw_text_centered(Vector2(VIEW_W * 0.5, 95), mult_hint, 13, Color("A4B5E2"), false)
 
 	# Glossy Coin + Shop pill (top-right) with bright emerald '+' badge!
 	_draw_glossy_btn(BTN_SHOP_RECT, theme["card_bg"].lightened(0.08), 16, 4.0, Color("F5A623"), 1)
@@ -4530,7 +4530,7 @@ func _draw_drag_guide() -> void:
 
 	var hint_pos := Vector2(slot_c.x, TRAY_Y - 18.0)
 	_draw_box(Rect2(hint_pos.x - 68.0, hint_pos.y - 13.0, 136.0, 26.0), Color(0.08, 0.10, 0.18, 0.92), 12, p_col, 1)
-	_draw_text_centered(hint_pos, "DRAG UP TO FUSE", 12, Color.WHITE)
+	_draw_text_centered(hint_pos, "MATCH 3 GEMS", 12, Color.WHITE)
 
 func _draw_goal_orbs() -> void:
 	for ob in goal_orbs:
@@ -4580,17 +4580,20 @@ func _draw_title_overlay() -> void:
 	if not _draw_ui_icon_rect("logo_wordmark", wm_rect):
 		_draw_text_centered(Vector2(VIEW_W * 0.5, 294), "FUSEBLOCK", 44, Color.WHITE)
 
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 354), "Clear lines  •  Fuse colors  •  Crack Ice  •  Novas", 13, Color("A8B6DE"), false)
-
-	# Sleek 3-item Stats Bar with bespoke 3D icons (Crown, Flame, Freeze Shield)
-	var stat_bar := Rect2(66, 376, 408, 44)
-	_draw_box(stat_bar, Color("161B30"), 14, Color("323D66"), 1)
-	_draw_ui_icon("crown", Vector2(92, 398), 26.0)
-	_draw_text_left(Vector2(110, 404), "%d (S%d)" % [best_score, best_stage], 13, Color("FFE48A"))
-	_draw_ui_icon("flame", Vector2(262, 398), 26.0)
-	_draw_text_left(Vector2(278, 404), "%d DAY%s" % [daily_streak, "" if daily_streak == 1 else "S"], 13, Color("FFB870"))
-	_draw_ui_icon("freeze", Vector2(394, 398), 26.0)
-	_draw_text_left(Vector2(412, 404), "%d/%d" % [streak_freezes, MAX_STREAK_FREEZES], 13, Color("8CEBFF"))
+	var first_visit: bool = best_score == 0 and not has_saved_run and daily_streak == 0
+	if first_visit:
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 354), "Place blocks to join 3 matching gems.", 16, Color("E1EBFF"), false)
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 397), "They fuse into a stronger Diamond!", 16, Color("FFE48A"), false)
+	else:
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 354), "Fuse gems  •  Clear lines  •  Make Novas", 13, Color("A8B6DE"), false)
+		var stat_bar := Rect2(66, 376, 408, 44)
+		_draw_box(stat_bar, Color("161B30"), 14, Color("323D66"), 1)
+		_draw_ui_icon("crown", Vector2(92, 398), 26.0)
+		_draw_text_left(Vector2(110, 404), "%d (S%d)" % [best_score, best_stage], 13, Color("FFE48A"))
+		_draw_ui_icon("flame", Vector2(262, 398), 26.0)
+		_draw_text_left(Vector2(278, 404), "%d DAY%s" % [daily_streak, "" if daily_streak == 1 else "S"], 13, Color("FFB870"))
+		_draw_ui_icon("freeze", Vector2(394, 398), 26.0)
+		_draw_text_left(Vector2(412, 404), "%d/%d" % [streak_freezes, MAX_STREAK_FREEZES], 13, Color("8CEBFF"))
 
 	_draw_glossy_btn(BTN_PLAY_RECT, Color("24C992"), 18, 5.0, Color("A4FFE1"), 2)
 	var play_lbl: String = ("CONTINUE  (STAGE %d)" % saved_run_stage) if has_saved_run else "PLAY"
@@ -4600,7 +4603,7 @@ func _draw_title_overlay() -> void:
 	var daily_done: bool = (daily_completed_date == GameData.get_today_key())
 	_draw_glossy_btn(BTN_DAILY_RECT, Color("1A5E7A") if not daily_done else Color("1F5C43"), 16, 4.5, Color("70E8FF") if not daily_done else Color("7CFFCD"), 2)
 	_draw_ui_icon("daily", Vector2(BTN_DAILY_RECT.position.x + 28.0, BTN_DAILY_RECT.get_center().y - 2.0), 34.0)
-	var d_lbl: String = ("CONTINUE DAILY • %s" % GameData.get_today_pretty()) if has_saved_daily else (("DAILY • %s (+45C)" % GameData.get_today_pretty()) if not daily_done else ("DAILY DONE (%s) • REPLAY" % GameData.get_today_pretty()))
+	var d_lbl: String = "CONTINUE DAILY" if has_saved_daily else ("DAILY CHALLENGE  •  +45 COINS" if not daily_done else "DAILY COMPLETE  •  PLAY AGAIN")
 	_draw_text_shadow(BTN_DAILY_RECT.get_center() + Vector2(14.0, -2.0), d_lbl, 14, Color.WHITE, true, 1.5)
 
 	if has_saved_run:
@@ -4609,16 +4612,18 @@ func _draw_title_overlay() -> void:
 		_draw_glossy_btn(BTN_SHOP_FROM_TITLE_RECT, Color("7A4A12"), 14, 4.0, Color("FFD86B"), 1)
 		_draw_text_shadow(BTN_SHOP_FROM_TITLE_RECT.get_center() + Vector2(0, -2.0), "SHOP & THEMES", 14, Color("FFF2B8"), true, 1.5)
 	else:
-		_draw_glossy_btn(BTN_SHOP_WIDE_TITLE_RECT, Color("7A4A12"), 14, 4.0, Color("FFD86B"), 1)
-		_draw_text_shadow(BTN_SHOP_WIDE_TITLE_RECT.get_center() + Vector2(0, -2.0), "SHOP & THEMES", 16, Color("FFF2B8"), true, 1.5)
+		_draw_box(BTN_SHOP_WIDE_TITLE_RECT, Color("252D48"), 14, Color("536184"), 1)
+		_draw_text_centered(BTN_SHOP_WIDE_TITLE_RECT.get_center(), "SHOP & THEMES", 15, Color("D4DDF7"))
 
-	# 7-Day Login Streak mini bar (readable 13pt!)
-	_draw_text_centered(Vector2(VIEW_W * 0.5, 654), "7-DAY LOGIN STREAK  (DAY %d / 7)" % maxi(1, login_streak), 13, Color("9DAAD4"), false)
-	for di in range(7):
-		var dx: float = 102.0 + di * 56.0
-		var claimed: bool = (di + 1) <= login_streak
-		_draw_box(Rect2(dx - 21, 672, 42, 38), Color("283B33") if claimed else Color("1B2036"), 10, Color("2ED8A3") if claimed else Color("333D60"), 2 if claimed else 1)
-		_draw_text_centered(Vector2(dx, 691), "D%d" % (di + 1), 13, Color("7CFFCD") if claimed else Color("8290B5"))
+	if first_visit:
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 677), "No rush. Build combos at your own pace.", 14, Color("A8B6DE"), false)
+	else:
+		_draw_text_centered(Vector2(VIEW_W * 0.5, 654), "7-DAY LOGIN STREAK  (DAY %d / 7)" % maxi(1, login_streak), 13, Color("9DAAD4"), false)
+		for di in range(7):
+			var dx: float = 102.0 + di * 56.0
+			var claimed: bool = (di + 1) <= login_streak
+			_draw_box(Rect2(dx - 21, 672, 42, 38), Color("283B33") if claimed else Color("1B2036"), 10, Color("2ED8A3") if claimed else Color("333D60"), 2 if claimed else 1)
+			_draw_text_centered(Vector2(dx, 691), "D%d" % (di + 1), 13, Color("7CFFCD") if claimed else Color("8290B5"))
 
 func _draw_daily_login_overlay() -> void:
 	_draw_modal_scrim()
